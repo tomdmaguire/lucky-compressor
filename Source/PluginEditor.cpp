@@ -809,15 +809,9 @@ void LuckyCompressorView::updateCompareNotice()
         compareNotice.setBody ("Your sound without compression. It matches the compressed loudness once it has heard some audio.");
         return;
     }
-    const auto amount = juce::String (std::abs (match->gainDb), 1) + " dB";
-    if (match->limited)
-        compareNotice.setBody ("Your sound without compression, turned up " + amount
-                               + ": as far as it goes without clipping, so it may sound a little quieter.");
-    else if (std::abs (match->gainDb) < 0.1f)
-        compareNotice.setBody ("Your sound without compression, already as loud as the compressed sound.");
-    else
-        compareNotice.setBody ("Your sound without compression, turned " + juce::String (match->gainDb > 0.0f ? "up " : "down ") + amount
-                               + " to match the compressed loudness.");
+    compareNotice.setBody (match->limited
+                               ? "Your sound without compression, level matched as far as it goes without clipping, so it may sound a little quieter."
+                               : "Your sound without compression, level matched to the compressed sound.");
 }
 
 void LuckyCompressorView::setReductionShown (bool shown)
