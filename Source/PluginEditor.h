@@ -1,6 +1,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "ui/CompareNotice.h"
 #include "ui/PillToggle.h"
 #include "ui/HitView.h"
 #include "ui/LiveView.h"
@@ -61,7 +62,7 @@ private:
     };
 
     /** A mode tab: a dot in the mode's colour, the name, and an underline when selected. Hovering it shows the mode's
-        tip in the row under the top bar. */
+        tip straight away, under the tab. */
     struct ModeTab final : juce::Button
     {
         explicit ModeTab (lucky::Mode);
@@ -93,8 +94,10 @@ private:
     void applyMode (lucky::Mode);
     void setParameter (const juce::String& id, float value);
     void setComparing (bool);
-    /** Shows a mode's tip in the row under the top bar in place of its controls, or (nothing) brings them back. */
-    void showTip (std::optional<lucky::Mode>);
+    /** Shows the mode's tip under its tab straight away, without the usual tooltip delay. */
+    void showTip (ModeTab&);
+    /** Says, over the knobs, what Compare plays and how loud. */
+    void updateCompareNotice();
     /** The mode's colour, or grey while comparing with uncompressed. */
     juce::Colour accent() const;
     void applyAccent();
@@ -110,7 +113,7 @@ private:
     void eyeClicked();
     void setReductionShown (bool);
     juce::Rectangle<int> stripArea() const;
-    /** The row under the top bar: GR, THE LAB and Compare, or a mode's tip while its tab is hovered. */
+    /** The row under the top bar: GR, THE LAB and Compare. */
     juce::Rectangle<int> controlRowArea() const;
     /** Where the gain-reduction number shows, right of the GR button, while revealed. */
     juce::Rectangle<int> reductionNumberArea() const;
@@ -127,12 +130,12 @@ private:
     /** The parameter each knob's drag began a gesture on, so it ends the same one even if the mode changes mid-drag. */
     std::array<juce::String, numControls> gestureIds;
     lucky::PillToggle eyeButton { lucky::PillToggle::Icon::eye, "GR" };
-    lucky::PillToggle compareButton { lucky::PillToggle::Icon::compare, "COMPARE WITH UNCOMPRESSED", true };
+    lucky::PillToggle compareButton { lucky::PillToggle::Icon::ear, "COMPARE", true };
+    lucky::CompareNotice compareNotice;
     lucky::LabelTabs mixTabs { LuckyCompressorProcessor::mixModes };
     std::optional<bool> shownBlendMode;
     juce::TooltipWindow tooltips { this, 500 };
     std::optional<lucky::Mode> shownMode;
-    std::optional<lucky::Mode> tipMode;
     /** The VCA Auto release caption the release knob shows, so its spec is only rebuilt when the text changes. */
     std::optional<juce::String> shownAutoCaption;
     bool labView = false, comparing = false, reductionShown = false;

@@ -172,12 +172,11 @@ void HitView::setColourAmount (float percent, bool available)
 
 void HitView::resized()
 {
-    const auto width = hitButton.getIdealWidth();
-    hitButton.setBounds (getWidth() - 18 - width, 9, width, 24);
     const auto labWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (theme::labelFont (12.0f), "TEST SNARE"));
     info.setBounds (18 + labWidth + 8, 9 + (24 - InfoDot::size) / 2, InfoDot::size, InfoDot::size);
+    hitButton.setBounds (info.getRight() + 12, 9, hitButton.getIdealWidth(), 24);
     const auto stepsWidth = colourControl.getIdealWidth();
-    colourControl.setBounds (hitButton.getX() - 12 - stepsWidth, 9, stepsWidth, 24);
+    colourControl.setBounds (getWidth() - 18 - stepsWidth, 9, stepsWidth, 24);
 }
 
 void HitView::flashHit()

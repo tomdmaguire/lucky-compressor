@@ -120,6 +120,22 @@ public:
 
     InstanceView& getInstanceView() noexcept { return instanceView; }
 
+    /** How Compare plays your audio now: the gain (dB) that matches it to the compressed sound's loudness, and
+        whether turning up stopped short to keep its peaks below -1 dBFS. */
+    struct CompareMatch
+    {
+        float gainDb = 0.0f;
+        bool limited = false;
+    };
+
+    /** Compare's match, or nothing before it has heard enough audio to predict one. Any thread. */
+    std::optional<CompareMatch> getCompareMatch() const noexcept
+    {
+        if (! compareMatched.load())
+            return std::nullopt;
+        return CompareMatch { juce::Decibels::gainToDecibels (engine.getUncompressedTarget()), compareLimited.load() };
+    }
+
     /** Message thread: renders the Lab's test hit with the current settings and plays it. */
     void playTestHit();
 
@@ -133,12 +149,13 @@ private:
 
     juce::AudioProcessorValueTreeState parameters;
     lucky::CompressorEngine engine;
-    /** What each mode remembers: its controls, its Colour (%, 1× until changed, since each is its own classic's tone)
-        and its make-up (dB, since it belongs with that mode's settings). */
+    /** What each mode remembers: its controls, its Colour (%, 1× until changed, since each is its own classic's tone),
+        and its make-up (dB) and Mix or Blend, which work as a pair (in parallel compression) and belong with that
+        mode's settings. */
     struct ModeMemory
     {
         lucky::Controls controls;
-        float colour = 100.0f, makeup = 0.0f;
+        float colour = 100.0f, makeup = 0.0f, mix = 100.0f, mixMode = 0.0f, blend = -12.0f;
     };
 
     /** The current mode's settings as the parameters hold them now. */
@@ -163,6 +180,7 @@ private:
     InstanceView instanceView;
     juce::SpinLock matchLock;
     std::atomic<bool> backgroundMatching { true };
+    std::atomic<bool> compareMatched { false }, compareLimited { false };
     std::optional<lucky::DetectorSettings> matchedSettings;
     long long matchedSound = 0;
     lucky::Blend matchedBlend;

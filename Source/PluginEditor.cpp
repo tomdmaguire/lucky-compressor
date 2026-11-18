@@ -386,7 +386,14 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
             if (comparing)
                 setComparing (false);
         };
-        tab->onHover = [this, m] (bool hovered) { showTip (hovered ? std::optional<Mode> (static_cast<Mode> (m)) : std::nullopt); };
+        tab->setTooltip (lucky::tips::mode (static_cast<Mode> (m)));
+        tab->onHover = [this, &modeTab = *tab] (bool hovered)
+        {
+            if (hovered)
+                showTip (modeTab);
+            else
+                tooltips.hideTip();
+        };
         addAndMakeVisible (*tab);
     }
 
@@ -426,8 +433,9 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
         knob.onChange = [this, control] (float value) { setKnobValue (control, value); };
         addAndMakeVisible (knob);
     }
+    knobs[amount].setTooltip ("Threshold: the level where it starts compressing. Turn it left to compress more of your sound.");
     knobs[makeup].setTooltip ("Make-up: turns the compressed sound up (or down) before it's mixed with the original. "
-                              "Compare with uncompressed plays the original at the same loudness.");
+                              "Compare plays the original at the same loudness.");
     mixTabs.setTooltips ({ "Mix: crossfade between the original and the compressed sound. Lower it to bring the hits' punch back "
                            "while keeping the quiet parts lifted (parallel compression).",
                            "Blend: the original stays at 0 dB and the knob adds the compressed sound underneath, as in New York "
@@ -441,9 +449,10 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
 
     eyeButton.onClick = [this] { eyeClicked(); };
     addAndMakeVisible (eyeButton);
-    compareButton.setTooltip ("Hear your sound without compression, at the same loudness.");
+    compareButton.setTooltip ("Compare: hear your sound without compression, at the same loudness.");
     compareButton.onClick = [this] { setComparing (! comparing); };
     addAndMakeVisible (compareButton);
+    addChildComponent (compareNotice);
 
     labView = owner.getInstanceView().labOpen;
     showLabState();
@@ -536,12 +545,15 @@ void LuckyCompressorView::applyMode (Mode mode)
     knobs[release].setSpec (forView (releaseSpec (mode), labView));
     knobs[makeup].setSpec (makeupSpec());
     const auto clean = mode == Mode::clean;
-    knobs[attack].setTooltip (clean ? "FET reaches 20 " + format::micro + "s to 0.8 ms, VCA 0.1 to 30 ms, Opto is fixed at 10 ms. "
-                                      "Switch modes to see each one's range on this dial."
-                                    : juce::String());
-    knobs[release].setTooltip (clean ? juce::String ("FET reaches 50 ms to 1.1 s, VCA 0.1 to 1.2 s or Auto, and Opto follows the music. "
-                                                     "Switch modes to see each one's range on this dial.")
-                                     : juce::String());
+    const juce::String eachRange (" Switch modes to see each one's range on this dial.");
+    knobs[attack].setTooltip ("Attack: how fast it clamps down on a hit. Slower lets the front of each hit through, for more punch."
+                              + (clean ? " FET reaches 20 " + format::micro + "s to 0.8 ms, VCA 0.1 to 30 ms, and Opto is fixed at 10 ms." + eachRange
+                                       : mode == Mode::opto ? juce::String (" Opto's is fixed at 10 ms.") : juce::String()));
+    knobs[release].setTooltip ("Release: how fast it lets go after a hit. Faster brings the quiet parts back up sooner; slower sounds smoother."
+                               + (clean ? " FET reaches 50 ms to 1.1 s, VCA 0.1 to 1.2 s or Auto, and Opto follows the music." + eachRange
+                                        : mode == Mode::opto ? juce::String (" Opto's follows the music.") : juce::String()));
+    knobs[ratio].setTooltip ("Ratio: how hard it pushes down above the threshold. At 4:1, every 4 dB over comes out as 1 dB."
+                             + (mode == Mode::opto ? juce::String (" Opto's is fixed at about 3:1, with a soft knee.") : juce::String()));
     applyAccent();
 }
 
@@ -553,11 +565,10 @@ juce::Colour LuckyCompressorView::accent() const
 void LuckyCompressorView::applyAccent()
 {
     const auto colourNow = accent();
-    const auto shared = comparing ? lucky::theme::greyedOut : lucky::theme::text;
     for (auto& knob : knobs)
         knob.setColour (colourNow);
-    knobs[mix].setColour (shared);
-    mixTabs.setColour (shared);
+    mixTabs.setColour (colourNow);
+    compareNotice.setVisible (comparing);
     liveView.setColour (colourNow);
     hitView.setColour (colourNow);
     thresholdGlow.setColour (colourNow);
@@ -625,6 +636,8 @@ void LuckyCompressorView::sync()
         comparing = comparingNow;
         applyAccent();
     }
+    if (comparing)
+        updateCompareNotice();
     compareButton.setOn (comparing);
     liveView.setThreshold (detector.thresholdDb);
     if (owner.getInstanceView().labOpen != labView)
@@ -678,6 +691,7 @@ void LuckyCompressorView::resized()
     compareButton.setBounds (row.removeFromRight (compareButton.getIdealWidth()).withSizeKeepingCentre (compareButton.getIdealWidth(), lucky::PillToggle::height));
 
     thresholdGlow.setBounds (strip);
+    compareNotice.setBounds (strip);
     strip.removeFromTop (14);
     const auto cellWidth = strip.getWidth() / numControls;
     for (auto& knob : knobs)
@@ -725,16 +739,7 @@ void LuckyCompressorView::paint (juce::Graphics& g)
         g.setColour (theme::strip);
         g.fillRect (liveView.getRight(), liveView.getY(), 1, liveView.getHeight());
     }
-    if (tipMode)
-    {
-        auto text = row.reduced (22, 0);
-        g.setColour (theme::modeColour (*tipMode));
-        g.fillEllipse (text.removeFromLeft (7).toFloat().withSizeKeepingCentre (7.0f, 7.0f));
-        g.setColour (theme::text);
-        g.setFont (juce::FontOptions (14.0f));
-        g.drawFittedText (tips::mode (*tipMode), text.withTrimmedLeft (12), juce::Justification::centredLeft, 1, 0.9f);
-    }
-    else if (reductionShown)
+    if (reductionShown)
     {
         const auto reduction = LiveView::recentReductionDb (owner.getEngine(), owner.getSampleRate(), readoutWindowSeconds);
         g.setColour (theme::text);
@@ -800,12 +805,29 @@ void LuckyCompressorView::toggleLab (bool on)
     juce::CallOutBox::launchAsynchronously (std::move (prompt), getLabButtonArea(), this);
 }
 
-void LuckyCompressorView::showTip (std::optional<Mode> mode)
+void LuckyCompressorView::showTip (ModeTab& tab)
 {
-    tipMode = mode;
-    for (auto* control : std::initializer_list<juce::Component*> { &eyeButton, &labButton, &compareButton })
-        control->setVisible (! tipMode);
-    repaint (controlRowArea());
+    const auto under = tab.getScreenBounds();
+    tooltips.displayTip ({ under.getX() + 12, under.getBottom() + 4 }, tab.getTooltip());
+}
+
+void LuckyCompressorView::updateCompareNotice()
+{
+    const auto match = owner.getCompareMatch();
+    if (! match)
+    {
+        compareNotice.setBody ("Your sound without compression. It matches the compressed loudness once it has heard some audio.");
+        return;
+    }
+    const auto amount = juce::String (std::abs (match->gainDb), 1) + " dB";
+    if (match->limited)
+        compareNotice.setBody ("Your sound without compression, turned up " + amount
+                               + ": as far as it goes without clipping, so it may sound a little quieter.");
+    else if (std::abs (match->gainDb) < 0.1f)
+        compareNotice.setBody ("Your sound without compression, already as loud as the compressed sound.");
+    else
+        compareNotice.setBody ("Your sound without compression, turned " + juce::String (match->gainDb > 0.0f ? "up " : "down ") + amount
+                               + " to match the compressed loudness.");
 }
 
 void LuckyCompressorView::setReductionShown (bool shown)

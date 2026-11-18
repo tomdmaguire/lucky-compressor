@@ -14,8 +14,8 @@ class PillToggle final : public juce::Component,
 public:
     enum class Icon
     {
-        eye,     ///< open while on, crossed out while off
-        compare  ///< a circle half filled: the original against the processed sound
+        eye, ///< open while on, crossed out while off
+        ear  ///< for listening: Compare
     };
 
     static constexpr int height = 24;
