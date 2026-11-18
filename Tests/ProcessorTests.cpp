@@ -127,6 +127,42 @@ public:
             expectWithinAbsoluteError (q->getParameters().getRawParameterValue (LuckyCompressorProcessor::makeupId)->load(), 0.0f, 0.01f);
         }
 
+        beginTest ("Each mode remembers its own Mix and Blend");
+        {
+            auto p = makeProcessor();
+            const auto value = [&p] (const juce::String& id) { return p->getParameters().getRawParameterValue (id)->load(); };
+            setParameter (*p, LuckyCompressorProcessor::mixId, 40.0f);
+            p->switchMode (Mode::fet);
+            expectWithinAbsoluteError (value (LuckyCompressorProcessor::mixId), 100.0f, 0.01f);
+            setParameter (*p, LuckyCompressorProcessor::mixModeId, 1.0f);
+            setParameter (*p, LuckyCompressorProcessor::blendId, -6.0f);
+            p->switchMode (Mode::clean);
+            expectWithinAbsoluteError (value (LuckyCompressorProcessor::mixId), 40.0f, 0.01f);
+            expect (! p->isBlendMode());
+            p->switchMode (Mode::fet);
+            expect (p->isBlendMode());
+            expectWithinAbsoluteError (value (LuckyCompressorProcessor::blendId), -6.0f, 0.1f);
+        }
+
+        beginTest ("A session saved with one shared Mix gives it to every mode");
+        {
+            auto p = makeProcessor();
+            setParameter (*p, LuckyCompressorProcessor::mixId, 60.0f);
+            juce::MemoryBlock state;
+            p->getStateInformation (state);
+            auto tree = juce::ValueTree::fromXml (*juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize())));
+            for (auto entry : tree)
+                for (const auto& id : { LuckyCompressorProcessor::mixId, LuckyCompressorProcessor::mixModeId, LuckyCompressorProcessor::blendId })
+                    entry.removeProperty (id, nullptr);
+            juce::MemoryBlock old;
+            juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
+
+            auto q = makeProcessor();
+            q->setStateInformation (old.getData(), static_cast<int> (old.getSize()));
+            q->switchMode (Mode::opto);
+            expectWithinAbsoluteError (q->getParameters().getRawParameterValue (LuckyCompressorProcessor::mixId)->load(), 60.0f, 0.01f);
+        }
+
         beginTest ("Outside the Lab, Colour is the hardware's own 1x; the Lab's steps apply only while it is open");
         {
             const auto loop = lucky::test::drumLoop (rate);

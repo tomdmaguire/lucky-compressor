@@ -52,6 +52,16 @@ public:
         input's loudest peak would pass peakCeilingDb. Nothing while too little sound has been recorded. */
     std::optional<float> predictCompare (const DetectorSettings&, Blend) const;
 
+    /** Compare's gain, and whether turning up stopped short at peakCeilingDb. */
+    struct CompareMatch
+    {
+        float gain = 1.0f;
+        bool limited = false;
+    };
+
+    /** As predictCompare, also saying whether the peak ceiling held the gain back. */
+    std::optional<CompareMatch> matchCompare (const DetectorSettings&, Blend) const;
+
     /** Samples of sound (not silence) recorded since the last reset, capped at the history length. */
     long long getSoundRecorded() const noexcept { return soundRecorded.load (std::memory_order_relaxed); }
 

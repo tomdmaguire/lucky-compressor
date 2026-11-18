@@ -88,11 +88,13 @@ bool LuckyCompressorProcessor::updateCompareMatch()
     if (matchedSettings == settings && matchedBlend == blend && ! refresh)
         return false;
 
-    const auto gain = matcher.predictCompare (settings, blend);
-    if (! gain)
+    const auto match = matcher.matchCompare (settings, blend);
+    if (! match)
         return false;
 
-    engine.setUncompressedTarget (*gain);
+    engine.setUncompressedTarget (match->gain);
+    compareLimited = match->limited;
+    compareMatched = true;
     matchedSettings = settings;
     matchedBlend = blend;
     matchedSound = sound;
@@ -208,7 +210,8 @@ void LuckyCompressorProcessor::setControls (const lucky::Controls& controls)
 
 LuckyCompressorProcessor::ModeMemory LuckyCompressorProcessor::currentModeMemory() const noexcept
 {
-    return { lucky::modes::constrain (getMode(), getControls()), colourParameter->load(), makeupParameter->load() };
+    return { lucky::modes::constrain (getMode(), getControls()), colourParameter->load(), makeupParameter->load(),
+             mixParameter->load(), mixModeParameter->load(), blendParameter->load() };
 }
 
 void LuckyCompressorProcessor::switchMode (lucky::Mode mode)
@@ -234,6 +237,9 @@ void LuckyCompressorProcessor::switchMode (lucky::Mode mode)
     setControls (next.controls);
     set (colourId, next.colour);
     set (makeupId, next.makeup);
+    set (mixId, next.mix);
+    set (mixModeId, next.mixMode);
+    set (blendId, next.blend);
 }
 
 void LuckyCompressorProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -259,6 +265,9 @@ void LuckyCompressorProcessor::getStateInformation (juce::MemoryBlock& destData)
         entry.setProperty (autoReleaseId, c.autoRelease, nullptr);
         entry.setProperty (colourId, saved[static_cast<size_t> (m)].colour, nullptr);
         entry.setProperty (makeupId, saved[static_cast<size_t> (m)].makeup, nullptr);
+        entry.setProperty (mixId, saved[static_cast<size_t> (m)].mix, nullptr);
+        entry.setProperty (mixModeId, saved[static_cast<size_t> (m)].mixMode, nullptr);
+        entry.setProperty (blendId, saved[static_cast<size_t> (m)].blend, nullptr);
         state.appendChild (entry, nullptr);
     }
     state.setProperty (labOpenProperty, instanceView.labOpen.load(), nullptr);
@@ -276,6 +285,13 @@ void LuckyCompressorProcessor::setStateInformation (const void* data, int sizeIn
         return;
 
     auto state = juce::ValueTree::fromXml (*xml);
+    const auto parameterIn = [&state] (const juce::String& id, float fallback)
+    {
+        const auto saved = state.getChildWithProperty ("id", id);
+        return saved.isValid() ? static_cast<float> (saved.getProperty ("value", fallback)) : fallback;
+    };
+    // Sessions saved when Mix and Blend were shared by every mode give each mode the shared ones.
+    const ModeMemory shared { {}, 100.0f, 0.0f, parameterIn (mixId, 100.0f), parameterIn (mixModeId, 0.0f), parameterIn (blendId, -12.0f) };
     {
         const juce::SpinLock::ScopedLockType lock (memoryLock);
         for (const auto& entry : state)
@@ -292,7 +308,10 @@ void LuckyCompressorProcessor::setStateInformation (const void* data, int sizeIn
                                                   static_cast<float> (entry.getProperty (releaseId, fallback.releaseMs)),
                                                   static_cast<bool> (entry.getProperty (autoReleaseId, fallback.autoRelease)) },
                                                 static_cast<float> (entry.getProperty (colourId, 100.0f)),
-                                                std::clamp (static_cast<float> (entry.getProperty (makeupId, 0.0f)), minMakeupDb, maxMakeupDb) };
+                                                std::clamp (static_cast<float> (entry.getProperty (makeupId, 0.0f)), minMakeupDb, maxMakeupDb),
+                                                static_cast<float> (entry.getProperty (mixId, shared.mix)),
+                                                static_cast<float> (entry.getProperty (mixModeId, shared.mixMode)),
+                                                static_cast<float> (entry.getProperty (blendId, shared.blend)) };
         }
     }
 

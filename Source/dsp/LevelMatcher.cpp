@@ -111,6 +111,12 @@ std::optional<float> LevelMatcher::predict (const DetectorSettings& settings, Bl
 
 std::optional<float> LevelMatcher::predictCompare (const DetectorSettings& settings, Blend blend) const
 {
+    const auto match = matchCompare (settings, blend);
+    return match ? std::optional<float> (match->gain) : std::nullopt;
+}
+
+std::optional<LevelMatcher::CompareMatch> LevelMatcher::matchCompare (const DetectorSettings& settings, Blend blend) const
+{
     const auto sums = replay (settings);
     if (! sums || ! std::isfinite (sums->energy) || ! std::isfinite (sums->gainSquared))
         return std::nullopt;
@@ -120,9 +126,10 @@ std::optional<float> LevelMatcher::predictCompare (const DetectorSettings& setti
 
     const auto gain = limit (std::sqrt (ratio));
     if (gain <= 1.0f || sums->inputPeak <= 0.0f)
-        return gain;
+        return CompareMatch { gain, false };
     const auto ceiling = std::max (std::pow (10.0f, peakCeilingDb / 20.0f), sums->inputPeak);
-    return std::max (1.0f, std::min (gain, ceiling / sums->inputPeak));
+    const auto allowed = std::max (1.0f, ceiling / sums->inputPeak);
+    return CompareMatch { std::min (gain, allowed), gain > allowed * 1.01f };
 }
 
 } // namespace lucky
