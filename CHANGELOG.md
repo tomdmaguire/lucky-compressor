@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Mixing by ear first, learning in the Lab.
+
+- Compact window: modes, a row with GR, THE LAB and Compare, then the knobs. Mode tips show in that row while you hover a mode.
+- Compare with uncompressed plays your sound at the compressed sound's loudness. Level match and auto make-up are gone: the compressed sound only changes when you turn a knob.
+- New Make-up knob, remembered per mode, before Mix or Blend.
+- Threshold works the same way in every mode (dB, turn left for more); FET's Input and Opto's Peak Reduction show in the Lab.
+- The Threshold dial glows softly while the compressor works.
+- The Lab opens below the row: your sound with the gain-reduction line, and the test snare with Colour steps (Off, 1×, 5×, 20×). Outside the Lab, FET, Opto and VCA always carry their 1× hardware tone.
+- No keyboard shortcuts, so the host keeps every key (S solos in Live).
+- The gain-reduction prompt and the Lab's introduction each show once per instance.
+- Sessions from v1.0.0 open without level match's make-up, so they may be quieter.
+
 ## v1.0.0
 
 First release.
