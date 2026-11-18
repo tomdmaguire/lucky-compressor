@@ -70,7 +70,7 @@ HitView::HitView()
     info.setTooltip ("Test snare: one hit through your settings, so you can see what they do to it.");
     addAndMakeVisible (info);
     colourControl.setTooltip (juce::String (juce::CharPointer_UTF8 ("Colour: the classic's own tone. 1\xc3\x97 is the hardware's; 5\xc3\x97 and 20\xc3\x97 "
-                                                                    "exaggerate it so you can hear what it adds. Off is clean. Only while the Lab is open.")));
+                                                                    "exaggerate it so you can hear what it adds, and Off is clean. Closing the Lab puts it back to 1\xc3\x97.")));
     colourControl.onChoose = [this] (int index)
     {
         if (onColourChosen)
@@ -221,7 +221,7 @@ float HitView::colourAlpha() const
 void HitView::paintColour (juce::Graphics& g, juce::Rectangle<float> area, float alpha) const
 {
     constexpr auto floorDb = -90.0f, ceilingDb = -10.0f;
-    auto panel = juce::Rectangle<float> (area.getRight() - 258.0f, area.getBottom() - 122.0f, 250.0f, 112.0f);
+    auto panel = juce::Rectangle<float> (area.getRight() - 278.0f, area.getBottom() - 132.0f, 270.0f, 122.0f);
     g.setColour (theme::panelRaised.withAlpha (0.94f * alpha));
     g.fillRoundedRectangle (panel, 6.0f);
     g.setColour (theme::outline.brighter (0.25f).withAlpha (alpha));
@@ -230,7 +230,15 @@ void HitView::paintColour (juce::Graphics& g, juce::Rectangle<float> area, float
     auto content = panel.reduced (12.0f, 9.0f);
     g.setFont (theme::labelFont (10.0f));
     g.setColour (theme::textDim.withAlpha (alpha));
-    g.drawText ("HARMONICS ADDED", content.removeFromTop (14.0f), juce::Justification::centredLeft);
+    const juce::String times (juce::CharPointer_UTF8 ("\xc3\x97"));
+    const auto step = colourControl.chosen;
+    static const juce::StringArray titles { "NO HARMONICS ADDED", "1" + times + " HARMONICS ADDED", "5" + times + " HARMONICS ADDED",
+                                            "20" + times + " HARMONICS ADDED" };
+    static const juce::StringArray meanings { "Colour is off: the compressor alone, clean.",
+                                              "1" + times + " is the original hardware's own colour.",
+                                              "5" + times + " is the hardware's colour exaggerated, so you can hear what it adds.",
+                                              "20" + times + " is the hardware's colour exaggerated, so you can hear what it adds." };
+    g.drawText (titles[step], content.removeFromTop (14.0f), juce::Justification::centredLeft);
     content.removeFromTop (6.0f);
 
     const auto row = [&] (const juce::String& name, float dbc)
@@ -261,8 +269,8 @@ void HitView::paintColour (juce::Graphics& g, juce::Rectangle<float> area, float
     content.removeFromTop (4.0f);
     g.setFont (juce::FontOptions (11.5f));
     g.setColour (theme::textDim.withAlpha (alpha));
-    g.drawFittedText (juce::String (juce::CharPointer_UTF8 ("Overtones at 2\xc3\x97 and 3\xc3\x97 each note's pitch, in dB below the hit.")),
-                      content.removeFromTop (30.0f).toNearestInt(), juce::Justification::topLeft, 2, 1.0f);
+    g.drawFittedText (meanings[step] + " " + juce::String (juce::CharPointer_UTF8 ("Overtones at 2\xc3\x97 and 3\xc3\x97 each note's pitch, in dB below the hit.")),
+                      content.removeFromTop (58.0f).toNearestInt(), juce::Justification::topLeft, 4, 1.0f);
 }
 
 void HitView::setColour (juce::Colour newColour)
