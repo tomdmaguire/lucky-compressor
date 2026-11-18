@@ -46,34 +46,23 @@ public:
             expect (engine.getReduction() >= 0.0f);
         }
 
-        beginTest ("The predicted make-up brings the compressed loop back to the input's loudness");
+        beginTest ("Comparing plays the input at the compressed loop's loudness (K-weighted)");
         {
+            const auto loudnessDb = [] (const juce::AudioBuffer<float>& b) { return test::loudnessDb (b, rate); };
+
             CompressorEngine engine;
             engine.setSettings (heavy());
+            engine.setMakeup (juce::Decibels::decibelsToGain (3.0f));
             engine.prepare (rate);
-            run (engine, loop);
-            const auto gain = engine.getMatcher().predict (heavy());
-            expect (gain.has_value());
-            engine.setMakeupTarget (gain.value_or (1.0f));
-            const auto out = run (engine, loop);
-
-            const auto tail = static_cast<int> (rate * 2.0);
-            std::array<KWeighting, 4> filters {};
-            for (auto& f : filters)
-                f.prepare (rate);
-            auto in = 0.0, matched = 0.0;
-            for (int i = 0; i < total; ++i)
-            {
-                const auto a = filters[0].process (loop.getSample (0, i)), b = filters[1].process (loop.getSample (1, i));
-                const auto c = filters[2].process (out.getSample (0, i)), d = filters[3].process (out.getSample (1, i));
-                if (i >= total - tail)
-                {
-                    in += a * a + b * b;
-                    matched += c * c + d * d;
-                }
-            }
-            expectWithinAbsoluteError (10.0 * std::log10 (matched / in), 0.0, 0.5);
-            expect (engine.getMakeupDb() > 3.0f, "make-up " + juce::String (engine.getMakeupDb()) + " dB");
+            const auto compressed = run (engine, loop);
+            const auto gain = engine.getMatcher().predictCompare (heavy(), { 0.0f, juce::Decibels::decibelsToGain (3.0f) });
+            expect (gain.has_value() && *gain < 1.0f);
+            engine.setUncompressedTarget (gain.value_or (1.0f));
+            engine.setBypass (true);
+            engine.prepare (rate);
+            const auto compared = run (engine, loop);
+            expectWithinAbsoluteError (loudnessDb (compared), loudnessDb (compressed), 0.5);
+            expect (loudnessDb (compared) < loudnessDb (loop) - 3.0, "heavy compression comes out quieter, so the input is turned down");
         }
 
         beginTest ("The test hit plays on its own path, under the ceiling, without touching your audio");
@@ -83,18 +72,18 @@ public:
             engine.prepare (rate);
             juce::AudioBuffer<float> silence (2, static_cast<int> (rate * example_hit::hitSpacingSeconds));
             silence.clear();
-            engine.playTestHit (example_hit::renderHit (heavy(), rate, true));
+            engine.playTestHit (example_hit::renderHit (heavy(), rate));
             const auto out = run (engine, silence);
             const auto peak = out.getMagnitude (0, out.getNumSamples());
             expect (peak > 0.05f);
             expect (peak <= example_hit::hitCeiling + 1.0e-4f, "peak " + juce::String (peak));
             expect (engine.getMeterEntry (engine.getMeterPosition() - 1).inputDb < -100.0f, "meters show only your audio");
-            expect (! engine.getMatcher().predict (heavy()).has_value(), "level match never hears the hit");
+            expect (! engine.getMatcher().predict (heavy()).has_value(), "Compare's match never hears the hit");
             const auto again = run (engine, silence);
             expectEquals (again.getMagnitude (0, again.getNumSamples()), 0.0f);
         }
 
-        beginTest ("A matched hit is as loud as the raw one, unless that would cross the ceiling");
+        beginTest ("The raw hit is as loud as the compressed one, and both stay under the ceiling");
         {
             const auto loudness = [] (const example_hit::HitRender& render)
             {
@@ -104,23 +93,24 @@ public:
                 {
                     raw += static_cast<double> (render.raw[i]) * render.raw[i];
                     compressed += static_cast<double> (render.compressed[i]) * render.compressed[i];
-                    peak = std::max (peak, std::abs (render.compressed[i]));
+                    peak = std::max ({ peak, std::abs (render.compressed[i]), std::abs (render.raw[i]) });
                 }
                 return std::pair { 10.0 * std::log10 (compressed / raw), peak };
             };
-            const auto [gentleDb, gentlePeak] = loudness (example_hit::renderHit (modes::resolve (Mode::clean, { -20.0f, 2.0f, 10.0f, 150.0f, false }), rate, true));
+            const auto gentle = modes::resolve (Mode::clean, { -20.0f, 2.0f, 10.0f, 150.0f, false });
+            const auto [gentleDb, gentlePeak] = loudness (example_hit::renderHit (gentle, rate));
             expect (gentlePeak < example_hit::hitCeiling);
-            expectWithinAbsoluteError (gentleDb, 0.0, 0.1);
-            const auto [heavyDb, heavyPeak] = loudness (example_hit::renderHit (modes::resolve (Mode::clean, { -50.0f, 20.0f, 10.0f, 150.0f, false }), rate, true));
-            expectWithinAbsoluteError (heavyPeak, example_hit::hitCeiling, 1.0e-4f);
-            expect (heavyDb < 0.0);
+            expectWithinAbsoluteError (gentleDb, 0.0, 0.01);
+            const auto [loudDb, loudPeak] = loudness (example_hit::renderHit (gentle, rate, { 0.0f, juce::Decibels::decibelsToGain (20.0f) }));
+            expectWithinAbsoluteError (loudPeak, example_hit::hitCeiling, 1.0e-4f);
+            expectWithinAbsoluteError (loudDb, 0.0, 0.01);
         }
 
         beginTest ("Mix at 0% passes the input through unchanged");
         {
             CompressorEngine engine;
             engine.setSettings (heavy());
-            engine.setMatch (false);
+            engine.setMakeup (4.0f);
             engine.setBlend (Blend::mix (0.0f));
             engine.prepare (rate);
             const auto out = run (engine, loop);
@@ -131,15 +121,37 @@ public:
             expect (worst < 1.0e-6f, "worst " + juce::String (worst));
         }
 
-        beginTest ("Without level match the compressed loop is quieter");
+        beginTest ("Without make-up the compressed loop is quieter");
         {
             CompressorEngine engine;
             engine.setSettings (heavy());
-            engine.setMatch (false);
             engine.prepare (rate);
             const auto out = run (engine, loop);
             expect (test::energy (out, 0, total) < test::energy (loop, 0, total) * 0.5);
-            expectWithinAbsoluteError (engine.getMakeupDb(), 0.0f, 0.01f);
+        }
+
+        beginTest ("Make-up turns the compressed side up before Mix, and leaves the dry side alone");
+        {
+            const auto gentle = modes::resolve (Mode::clean, { 0.0f, 1.0f, 10.0f, 150.0f, false });
+            const auto at = [&] (Blend blend)
+            {
+                CompressorEngine engine;
+                engine.setSettings (gentle);
+                engine.setBlend (blend);
+                engine.setMakeup (2.0f);
+                engine.prepare (rate);
+                return run (engine, loop);
+            };
+            const auto full = at (Blend::mix (100.0f)), half = at (Blend::mix (50.0f));
+            auto worstFull = 0.0f, worstHalf = 0.0f;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < total; ++i)
+                {
+                    worstFull = std::max (worstFull, std::abs (full.getSample (ch, i) - 2.0f * loop.getSample (ch, i)));
+                    worstHalf = std::max (worstHalf, std::abs (half.getSample (ch, i) - 1.5f * loop.getSample (ch, i)));
+                }
+            expect (worstFull < 1.0e-5f, "Mix 100%: " + juce::String (worstFull));
+            expect (worstHalf < 1.0e-5f, "Mix 50%: " + juce::String (worstHalf));
         }
 
         beginTest ("Switching what you hear fades instead of jumping");
@@ -203,12 +215,12 @@ public:
                         finite = finite && std::isfinite (out.getSample (ch, i));
                 expect (finite);
                 expect (std::isfinite (engine.getReduction()));
-                const auto makeup = engine.getMatcher().predictMakeup (fet, Blend::mix (1.0f));
-                expect (makeup.has_value() && std::isfinite (makeup->trim) && std::isfinite (makeup->wet));
+                const auto gain = engine.getMatcher().predictCompare (fet, Blend::mix (100.0f));
+                expect (gain.has_value() && std::isfinite (*gain));
             }
         }
 
-        beginTest ("Pressing S again plays the newest hit, and a pending hit doesn't survive prepare");
+        beginTest ("Playing the hit again plays the newest one, and a pending hit doesn't survive prepare");
         {
             const auto steady = [] (float level)
             {

@@ -8,10 +8,10 @@ class LuckyCompressorProcessor final : public juce::AudioProcessor,
                                  private juce::Thread
 {
 public:
-    /** How much new sound, at the start, triggers a fresh level-match prediction (until the history is full). */
+    /** How much new sound, at the start, triggers a fresh Compare match prediction (until the history is full). */
     static constexpr double matchRefreshSeconds = 0.25;
-    /** Level match predicts at most this often (of wall time, or of audio when rendering offline) while settings
-        move, since each prediction replays 3 s of audio. */
+    /** Compare's match is predicted at most this often (of wall time, or of audio when rendering offline) while
+        settings move, since each prediction replays 3 s of audio. */
     static constexpr double matchIntervalSeconds = 0.05;
 
     static inline const juce::String modeId { "mode" };
@@ -21,14 +21,15 @@ public:
     static inline const juce::String releaseId { "release" };
     static inline const juce::String autoReleaseId { "autoRelease" };
     static inline const juce::String bypassId { "bypass" };
-    static inline const juce::String matchId { "match" };
     static inline const juce::String mixId { "mix" };
     static inline const juce::String mixModeId { "mixMode" };
     static inline const juce::String blendId { "blend" };
     static inline const juce::String colourId { "colour" };
+    static inline const juce::String makeupId { "output" };
     static inline const juce::StringArray mixModes { "Mix", "Blend" };
     /** Blend at or below this is silent (−∞), as in Lucky Reverb. */
     static constexpr float blendSilentDb = -60.0f;
+    static constexpr float minMakeupDb = -24.0f, maxMakeupDb = 24.0f;
 
     LuckyCompressorProcessor();
     ~LuckyCompressorProcessor() override;
@@ -68,11 +69,19 @@ public:
     /** The detector settings the current mode and controls resolve to. */
     lucky::DetectorSettings getDetectorSettings() const noexcept { return lucky::modes::resolve (getMode(), getControls()); }
 
-    /** The tone the Colour knob adds in the current mode. */
+    /** The tone Colour adds in the current mode: the hardware's own amount (1×), or the Lab's Colour step while the
+        Lab is open. */
     lucky::ColourSettings getColour() const noexcept
     {
-        return { getMode(), colourParameter->load() / 100.0f, getDetectorSettings().thresholdDb };
+        return { getMode(), labColour.load() ? colourParameter->load() / 100.0f : 1.0f, getDetectorSettings().thresholdDb };
     }
+
+    /** Colour's steps are for exploring in the Lab: they apply only while an editor shows the Lab, and closing it
+        goes back to the hardware's own amount. */
+    void setLabColour (bool inLab) noexcept { labColour.store (inLab); }
+
+    /** The compressed signal's make-up gain (linear), applied before Mix or Blend. */
+    float getMakeupGain() const noexcept { return juce::Decibels::decibelsToGain (makeupParameter->load()); }
 
     /** True when the dry signal stays at 0 dB and Blend adds the compressed one; false for a Mix crossfade. */
     bool isBlendMode() const noexcept { return mixModeParameter->load() > 0.5f; }
@@ -83,19 +92,33 @@ public:
         return isBlendMode() ? lucky::Blend::added (blendParameter->load(), blendSilentDb) : lucky::Blend::mix (mixParameter->load());
     }
 
-    /** Re-predicts the level-match gain if the settings changed, or while the history is still filling with sound,
-        and returns true if it did. A remembered gain (from the saved session, or from before the host restarted
-        audio) is kept until the history is full, rather than replaced by guesses from the first fraction of a second.
-        Runs on a background thread, and on the audio thread when rendering offline, at most every
-        matchIntervalSeconds and only while Level Match is on; tests call it directly. */
-    bool updateLevelMatch();
+    /** The blend as heard: Mix or Blend with the make-up in its wet part. */
+    lucky::Blend getHeardBlend() const noexcept
+    {
+        auto blend = getBlend();
+        blend.wet *= getMakeupGain();
+        return blend;
+    }
 
-    /** Turns the background level-match thread's predictions on or off (on by default). Tests and tools turn it off
-        so their direct updateLevelMatch() calls never race with it. */
+    /** Re-predicts the gain Compare plays your audio at (so it is as loud as the compressed sound) if the settings,
+        blend or make-up changed, or while the history is still filling with sound, and returns true if it did.
+        Runs on a background thread, and on the audio thread when rendering offline, at most every
+        matchIntervalSeconds; tests call it directly. */
+    bool updateCompareMatch();
+
+    /** Turns the background match thread's predictions on or off (on by default). Tests and tools turn it off so
+        their direct updateCompareMatch() calls never race with it. */
     void setBackgroundMatching (bool shouldMatch) noexcept { backgroundMatching.store (shouldMatch); }
 
-    /** True while Level Match is on. */
-    bool isMatching() const noexcept { return matchParameter->load() > 0.5f; }
+    /** Editor state that belongs to this instance and is saved with the session: whether the Lab is open, and
+        whether this instance has already asked before showing gain reduction and explained the Lab (each asks at
+        most once per instance; "Don't show again" turns them off for every instance). */
+    struct InstanceView
+    {
+        std::atomic<bool> labOpen { false }, askedAboutGainReduction { false }, explainedLab { false };
+    };
+
+    InstanceView& getInstanceView() noexcept { return instanceView; }
 
     /** Message thread: renders the Lab's test hit with the current settings and plays it. */
     void playTestHit();
@@ -110,9 +133,20 @@ private:
 
     juce::AudioProcessorValueTreeState parameters;
     lucky::CompressorEngine engine;
-    std::array<lucky::Controls, lucky::numModes> memory;
-    /** Each mode's Colour (%), since each is its own classic's tone; 1× until changed. */
-    std::array<float, lucky::numModes> colourMemory { 100.0f, 100.0f, 100.0f, 100.0f };
+    /** What each mode remembers: its controls, its Colour (%, 1× until changed, since each is its own classic's tone)
+        and its make-up (dB, since it belongs with that mode's settings). */
+    struct ModeMemory
+    {
+        lucky::Controls controls;
+        float colour = 100.0f, makeup = 0.0f;
+    };
+
+    /** The current mode's settings as the parameters hold them now. */
+    ModeMemory currentModeMemory() const noexcept;
+
+    /** Guards memory: the editor switches modes on the message thread while hosts may save or load state on others. */
+    juce::SpinLock memoryLock;
+    std::array<ModeMemory, lucky::numModes> memory;
     std::atomic<float>* modeParameter = nullptr;
     std::atomic<float>* thresholdParameter = nullptr;
     std::atomic<float>* ratioParameter = nullptr;
@@ -120,17 +154,18 @@ private:
     std::atomic<float>* releaseParameter = nullptr;
     std::atomic<float>* autoReleaseParameter = nullptr;
     std::atomic<float>* bypassParameter = nullptr;
-    std::atomic<float>* matchParameter = nullptr;
     std::atomic<float>* mixParameter = nullptr;
     std::atomic<float>* mixModeParameter = nullptr;
     std::atomic<float>* blendParameter = nullptr;
     std::atomic<float>* colourParameter = nullptr;
+    std::atomic<float>* makeupParameter = nullptr;
+    std::atomic<bool> labColour { false };
+    InstanceView instanceView;
     juce::SpinLock matchLock;
     std::atomic<bool> backgroundMatching { true };
     std::optional<lucky::DetectorSettings> matchedSettings;
     long long matchedSound = 0;
     lucky::Blend matchedBlend;
-    bool rememberedMatch = false;
     int samplesSinceMatch = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LuckyCompressorProcessor)

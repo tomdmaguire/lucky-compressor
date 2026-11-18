@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cmath>
+#include <array>
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <lucky_dsp/lucky_dsp.h>
 #include <numbers>
 
 namespace lucky::test
@@ -93,6 +95,23 @@ inline double energy (const juce::AudioBuffer<float>& buffer, int start, int len
         for (int i = start; i < start + length; ++i)
             sum += static_cast<double> (buffer.getSample (ch, i)) * buffer.getSample (ch, i);
     return sum / (length * buffer.getNumChannels());
+}
+
+/** K-weighted loudness (dB) of a stereo buffer's last two seconds at the given rate. */
+inline double loudnessDb (const juce::AudioBuffer<float>& buffer, double sampleRate)
+{
+    const auto total = buffer.getNumSamples(), tail = static_cast<int> (sampleRate * 2.0);
+    std::array<KWeighting, 2> filters {};
+    for (auto& f : filters)
+        f.prepare (sampleRate);
+    auto sum = 0.0;
+    for (int i = 0; i < total; ++i)
+    {
+        const auto l = filters[0].process (buffer.getSample (0, i)), r = filters[1].process (buffer.getSample (1, i));
+        if (i >= total - tail)
+            sum += l * l + r * r;
+    }
+    return 10.0 * std::log10 (sum);
 }
 
 } // namespace lucky::test

@@ -66,12 +66,7 @@ std::optional<LevelMatcher::Sums> LevelMatcher::replay (const DetectorSettings& 
     Sums sums;
     for (int pass = 0; pass < warmUpPasses; ++pass)
         for (auto position = end - length; position < end; ++position)
-        {
-            const auto level = levels[static_cast<size_t> (position % capacity)].load (std::memory_order_relaxed);
-            const auto reduction = compressor.process (level);
-            if (level > sums.compressedPeak)
-                sums.compressedPeak = std::max (sums.compressedPeak, static_cast<float> (level * toGain (reduction)));
-        }
+            compressor.process (levels[static_cast<size_t> (position % capacity)].load (std::memory_order_relaxed));
 
     for (auto position = end - length; position < end; ++position)
     {
@@ -84,7 +79,6 @@ std::optional<LevelMatcher::Sums> LevelMatcher::replay (const DetectorSettings& 
         sums.gain += energy * gain;
         sums.gainSquared += energy * gain * gain;
         sums.inputPeak = std::max (sums.inputPeak, level);
-        sums.compressedPeak = std::max (sums.compressedPeak, static_cast<float> (level * gain));
     }
 
     const auto silentEnergy = std::pow (10.0, silenceDb / 10.0) * 2.0 * static_cast<double> (length);
@@ -115,24 +109,20 @@ std::optional<float> LevelMatcher::predict (const DetectorSettings& settings, Bl
     return limit (std::sqrt (1.0 / ratio));
 }
 
-std::optional<LevelMatcher::Makeup> LevelMatcher::predictMakeup (const DetectorSettings& settings, Blend blend) const
+std::optional<float> LevelMatcher::predictCompare (const DetectorSettings& settings, Blend blend) const
 {
     const auto sums = replay (settings);
-    if (! sums || ! std::isfinite (sums->energy) || ! std::isfinite (sums->gainSquared) || sums->gainSquared <= 0.0)
+    if (! sums || ! std::isfinite (sums->energy) || ! std::isfinite (sums->gainSquared))
         return std::nullopt;
-    const auto wet = limit (std::sqrt (sums->energy / sums->gainSquared));
-    const auto ratio = sums->ratio ({ blend.dry, blend.wet * wet });
-    if (ratio <= 0.0)
+    const auto ratio = sums->ratio (blend);
+    if (! std::isfinite (ratio) || ratio <= 0.0)
         return std::nullopt;
 
-    const auto trim = limit (std::sqrt (1.0 / ratio));
-    const auto ceiling = std::max (std::pow (10.0, peakCeilingDb / 20.0), static_cast<double> (sums->inputPeak));
-    const auto peak = static_cast<double> (blend.dry) * sums->inputPeak + static_cast<double> (blend.wet) * wet * sums->compressedPeak;
-    if (trim * peak <= ceiling)
-        return Makeup { wet, trim, 1.0f };
-
-    const auto held = limit (ceiling / peak);
-    return Makeup { wet, held, limit (held / trim) };
+    const auto gain = limit (std::sqrt (ratio));
+    if (gain <= 1.0f || sums->inputPeak <= 0.0f)
+        return gain;
+    const auto ceiling = std::max (std::pow (10.0f, peakCeilingDb / 20.0f), sums->inputPeak);
+    return std::max (1.0f, std::min (gain, ceiling / sums->inputPeak));
 }
 
 } // namespace lucky

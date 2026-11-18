@@ -56,9 +56,8 @@ void CompressorEngine::reset() noexcept
     compressor.reset();
     colour.reset();
     matcher.reset();
-    makeup = match ? makeupTarget.load (std::memory_order_relaxed) : 1.0f;
-    wetMakeup = match ? wetMakeupTarget.load (std::memory_order_relaxed) : 1.0f;
-    uncompressed = match ? uncompressedTarget.load (std::memory_order_relaxed) : 1.0f;
+    makeup = makeupTarget;
+    uncompressed = uncompressedTarget.load (std::memory_order_relaxed);
     rawWeight = bypass ? 1.0f : 0.0f;
     blend = blendTarget;
     meterFill = 0;
@@ -76,7 +75,7 @@ void CompressorEngine::setSettings (const DetectorSettings& newSettings) noexcep
 }
 
 void CompressorEngine::setBypass (bool shouldBypass) noexcept { bypass = shouldBypass; }
-void CompressorEngine::setMatch (bool shouldMatch) noexcept { match = shouldMatch; }
+void CompressorEngine::setMakeup (float gain) noexcept { makeupTarget = gain; }
 void CompressorEngine::setBlend (Blend newBlend) noexcept { blendTarget = newBlend; }
 void CompressorEngine::setColour (const ColourSettings& newColour) noexcept { colour.setSettings (newColour); }
 
@@ -123,15 +122,7 @@ void CompressorEngine::process (juce::AudioBuffer<float>& buffer) noexcept
     auto* right = numChannels > 1 ? buffer.getWritePointer (1) : nullptr;
 
     const auto rawTarget = bypass ? 1.0f : 0.0f;
-    const auto makeupGoal = match ? makeupTarget.load (std::memory_order_relaxed) : 1.0f;
-    const auto wetMakeupGoal = match ? wetMakeupTarget.load (std::memory_order_relaxed) : 1.0f;
-    const auto uncompressedGoal = match ? uncompressedTarget.load (std::memory_order_relaxed) : 1.0f;
-    if (makeupJump.exchange (false, std::memory_order_acquire))
-    {
-        makeup = makeupGoal;
-        wetMakeup = wetMakeupGoal;
-        uncompressed = uncompressedGoal;
-    }
+    const auto uncompressedGoal = uncompressedTarget.load (std::memory_order_relaxed);
     if (const juce::SpinLock::ScopedTryLockType lock (hitLock); lock.isLocked() && requestedSlot >= 0)
     {
         playingSlot = std::exchange (requestedSlot, -1);
@@ -152,9 +143,10 @@ void CompressorEngine::process (juce::AudioBuffer<float>& buffer) noexcept
         blend.wet = approach (blend.wet, blendTarget.wet, blendStep * 2.0f);
         const auto gain = std::pow (10.0f, -reduction * 0.05f);
         const auto wetL = colour.process (inL * gain, reduction, 0), wetR = colour.process (inR * gain, reduction, 1);
-        makeup += (makeupGoal - makeup) * makeupRate;
-        wetMakeup += (wetMakeupGoal - wetMakeup) * makeupRate;
-        const auto wetGain = blend.wet * wetMakeup;
+        makeup += (makeupTarget - makeup) * makeupRate;
+        if (std::abs (makeupTarget - makeup) < 1.0e-6f)
+            makeup = makeupTarget;
+        const auto wetGain = blend.wet * makeup;
         const auto compL = blend.dry * inL + wetGain * wetL, compR = blend.dry * inR + wetGain * wetR;
 
         uncompressed += (uncompressedGoal - uncompressed) * makeupRate;
@@ -162,7 +154,7 @@ void CompressorEngine::process (juce::AudioBuffer<float>& buffer) noexcept
             uncompressed = uncompressedGoal;
         rawWeight = approach (rawWeight, rawTarget, weightStep);
         const auto rawGain = rawWeight * uncompressed;
-        const auto compressedWeight = (1.0f - rawWeight) * makeup;
+        const auto compressedWeight = 1.0f - rawWeight;
         auto hitSample = 0.0f;
         if (hitPosition < hit.raw.size())
         {
@@ -185,7 +177,6 @@ void CompressorEngine::process (juce::AudioBuffer<float>& buffer) noexcept
 
     reductionNow.store (reduction, std::memory_order_relaxed);
     releaseNow.store (compressor.getReleaseSeconds(), std::memory_order_relaxed);
-    makeupDbNow.store (toDb (makeup), std::memory_order_relaxed);
     hearingAudio.store (quietSamples < static_cast<int> (sampleRate * 0.5), std::memory_order_relaxed);
 }
 

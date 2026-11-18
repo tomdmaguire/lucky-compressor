@@ -46,7 +46,7 @@ std::pair<double, double> audioLoad (lucky::Mode mode, int blockSize, double sec
                 block.setSample (ch, i, loop.getSample (ch, (position + i) % loop.getNumSamples()));
         position += blockSize;
         if (b % 200 == 0)
-            processor->updateLevelMatch();
+            processor->updateCompareMatch();
         const auto start = juce::Time::getMillisecondCounterHiRes();
         processor->processBlock (block, midi);
         const auto took = secondsSince (start);
@@ -63,7 +63,7 @@ int main (int argc, char** argv)
     const auto seconds = argc > 1 ? juce::String (argv[1]).getDoubleValue() : 20.0;
     const char* names[] { "Clean", "FET", "Opto", "VCA" };
 
-    std::cout << "Audio thread, one stereo instance at 48 kHz, Colour 1x, Mix 60%, level match on (% of one core; "
+    std::cout << "Audio thread, one stereo instance at 48 kHz, Colour 1x, Mix 60% (% of one core; "
                  "slowest block as % of its deadline)\n";
     for (int m = 0; m < lucky::numModes; ++m)
     {
@@ -93,13 +93,13 @@ int main (int argc, char** argv)
     for (int i = 0; i < predictions; ++i)
     {
         setParameter (*processor, LuckyCompressorProcessor::thresholdId, -20.0f - static_cast<float> (i % 10));
-        processor->updateLevelMatch();
+        processor->updateCompareMatch();
     }
     const auto predictMs = secondsSince (start) * 1000.0 / predictions;
     const auto intervalMs = LuckyCompressorProcessor::matchIntervalSeconds * 1000.0;
-    std::cout << "\nLevel match, one prediction with a full 3 s history: " << juce::String (predictMs, 2) << " ms (at most every "
+    std::cout << "\nCompare match, one prediction with a full 3 s history: " << juce::String (predictMs, 2) << " ms (at most every "
               << juce::String (juce::roundToInt (intervalMs)) << " ms while a setting changes, so " << juce::String (juce::roundToInt (predictMs / (intervalMs + predictMs) * 100.0))
-              << "% of a background core while dragging; none while Level Match is off)\n";
+              << "% of a background core while dragging)\n";
 
     constexpr auto simulations = 20;
     start = juce::Time::getMillisecondCounterHiRes();
@@ -109,17 +109,17 @@ int main (int argc, char** argv)
     const auto simulateMs = secondsSince (start) * 1000.0 / simulations;
     start = juce::Time::getMillisecondCounterHiRes();
     for (int i = 0; i < simulations; ++i)
-        lucky::example_hit::renderHit (lucky::modes::resolve (lucky::Mode::fet, { -20.0f - static_cast<float> (i), 4.0f, 0.2f, 100.0f, false }), 44100.0, true);
+        lucky::example_hit::renderHit (lucky::modes::resolve (lucky::Mode::fet, { -20.0f - static_cast<float> (i), 4.0f, 0.2f, 100.0f, false }), 44100.0);
     const auto renderMs = secondsSince (start) * 1000.0 / simulations;
     std::cout << "Lab, one simulation (message thread, on each settings change): " << juce::String (simulateMs, 2) << " ms\n";
-    std::cout << "Test snare, one render at 44.1 kHz (message thread, on S): " << juce::String (renderMs, 2) << " ms\n";
+    std::cout << "Test snare, one render at 44.1 kHz (message thread, on PLAY): " << juce::String (renderMs, 2) << " ms\n";
 
     start = juce::Time::getMillisecondCounterHiRes();
     for (int i = 0; i < simulations; ++i)
     {
         const auto settings = lucky::modes::resolve (lucky::Mode::fet, { -20.0f - static_cast<float> (i), 4.0f, 0.2f, 100.0f, false });
         lucky::example_hit::simulate (settings, lucky::example_hit::windowSeconds, lucky::example_hit::sampleRate);
-        lucky::example_hit::renderHit (settings, 44100.0, true);
+        lucky::example_hit::renderHit (settings, 44100.0);
     }
     const auto alternatingMs = secondsSince (start) * 1000.0 / simulations;
     std::cout << "Lab update then S in a 44.1 kHz session (message thread): " << juce::String (alternatingMs, 2) << " ms\n";
