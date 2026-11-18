@@ -9,7 +9,7 @@ HitView::HitButton::HitButton()
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
     setWantsKeyboardFocus (false);
     setRepaintsOnMouseActivity (true);
-    setTooltip ("Play the test snare through the compressor");
+    setTooltip ("Play: hear the test snare through your settings.");
 }
 
 int HitView::HitButton::getIdealWidth() const
@@ -67,8 +67,10 @@ HitView::HitView()
     shownSettings.thresholdDb = 1000.0f;
     hitButton.onClick = [this] { if (onPlayHit) onPlayHit(); };
     addAndMakeVisible (hitButton);
-    info.setTooltip ("A test snare through your settings, so you can see what they do to one hit. It plays uncompressed while you compare.");
+    info.setTooltip ("Test snare: one hit through your settings, so you can see what they do to it.");
     addAndMakeVisible (info);
+    colourControl.setTooltip (juce::String (juce::CharPointer_UTF8 ("Colour: the classic's own tone. 1\xc3\x97 is the hardware's; 5\xc3\x97 and 20\xc3\x97 "
+                                                                    "exaggerate it so you can hear what it adds. Off is clean. Only while the Lab is open.")));
     colourControl.onChoose = [this] (int index)
     {
         if (onColourChosen)

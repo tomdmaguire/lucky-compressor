@@ -30,12 +30,12 @@ void play (LuckyCompressorProcessor& processor, double seconds)
 }
 } // namespace
 
-/** Renders the editor to a PNG, in the Lab view except for `new` and scenes ending `-ear` (the default view): LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|ask|welcome|fet-colour|opto-colour|vca-colour|vca-colour20|parallel|blend|fet-compare|new|fet-ear> <output.png> */
+/** Renders the editor to a PNG, in the Lab view except for `new` and scenes ending `-ear` (the default view): LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|ask|welcome|fet-colour|opto-colour|vca-colour|vca-colour20|parallel|blend|fet-compare|new|fet-ear|fet-info|fet-ear-info> <output.png> */
 int main (int argc, char** argv)
 {
     if (argc < 3)
     {
-        std::cerr << "usage: LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|ask|welcome|fet-colour|opto-colour|vca-colour|vca-colour20|parallel|blend|fet-compare|new|fet-ear> <output.png>\n";
+        std::cerr << "usage: LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|ask|welcome|fet-colour|opto-colour|vca-colour|vca-colour20|parallel|blend|fet-compare|new|fet-ear|fet-info|fet-ear-info> <output.png>\n";
         return 1;
     }
 
@@ -81,6 +81,8 @@ int main (int argc, char** argv)
     editor->getView().sync();
     if (scene.contains ("-colour"))
         editor->getView().revealColour();
+    if (scene.endsWith ("-info"))
+        editor->getView().getInfoBar().showText ("Attack: how fast it clamps down on a hit. Slower lets the front of each hit through, for more punch.");
     std::unique_ptr<lucky::Prompt> prompt;
     std::unique_ptr<juce::CallOutBox> callout;
     if (scene == "ask" || scene == "welcome")
