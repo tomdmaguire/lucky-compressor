@@ -15,14 +15,15 @@ class LuckyCompressorView final : public juce::Component,
 public:
     static constexpr int baseWidth = 900;
     /** Height at base size without the Lab (top bar, the row with GR, THE LAB and Compare, and the knobs), and with
-        it, when the Lab opens below that row and the knobs move to the bottom (grey, dark, grey, like Lucky Reverb). */
+        it, when the Lab opens below that row and the knobs move to the bottom (grey, dark, grey, like Lucky Reverb).
+        The info bar, when shown, adds its height below either. */
     static constexpr int compactHeight = 52 + 158 + 44, labHeight = 600;
 
     explicit LuckyCompressorView (LuckyCompressorProcessor&);
     ~LuckyCompressorView() override;
 
     /** The view's height at base size now. */
-    int getBaseHeight() const noexcept { return labView ? labHeight : compactHeight; }
+    int getBaseHeight() const noexcept { return (labView ? labHeight : compactHeight) + (infoBar.isVisible() ? lucky::InfoBar::height : 0); }
 
     /** Called when opening or closing the Lab changes the view's height. */
     std::function<void (int height)> onBaseHeightChanged;
@@ -46,6 +47,9 @@ public:
     /** THE LAB button's area, where the prompt that explains the Lab points. */
     juce::Rectangle<int> getLabButtonArea() const { return labButton.getBounds(); }
 
+    /** The bar along the bottom that shows what the pointed-at control does. */
+    lucky::InfoBar& getInfoBar() noexcept { return infoBar; }
+
     /** Shows the harmonics readout, as choosing a Colour step does. */
     void revealColour() { hitView.revealColour(); }
 
@@ -61,17 +65,13 @@ private:
         numControls
     };
 
-    /** A mode tab: a dot in the mode's colour, the name, and an underline when selected. Hovering it shows the mode's
-        tip straight away, under the tab. */
+    /** A mode tab: a dot in the mode's colour, the name, and an underline when selected. */
     struct ModeTab final : juce::Button
     {
         explicit ModeTab (lucky::Mode);
         /** Greys the dot and underline while comparing with uncompressed: the mode is still chosen, just not heard. */
         bool comparing = false;
-        std::function<void (bool hovered)> onHover;
         void paintButton (juce::Graphics&, bool isMouseOver, bool isButtonDown) override;
-        void mouseEnter (const juce::MouseEvent&) override;
-        void mouseExit (const juce::MouseEvent&) override;
         const lucky::Mode mode;
     };
 
@@ -94,8 +94,8 @@ private:
     void applyMode (lucky::Mode);
     void setParameter (const juce::String& id, float value);
     void setComparing (bool);
-    /** Shows the mode's tip under its tab straight away, without the usual tooltip delay. */
-    void showTip (ModeTab&);
+    /** Shows or hides the info bar, resizing the window to fit. */
+    void setInfoBarShown (bool);
     /** Says, over the knobs, what Compare plays and how loud. */
     void updateCompareNotice();
     /** The mode's colour, or grey while comparing with uncompressed. */
@@ -130,11 +130,11 @@ private:
     /** The parameter each knob's drag began a gesture on, so it ends the same one even if the mode changes mid-drag. */
     std::array<juce::String, numControls> gestureIds;
     lucky::PillToggle eyeButton { lucky::PillToggle::Icon::eye, "GR" };
-    lucky::PillToggle compareButton { lucky::PillToggle::Icon::ear, "COMPARE", true };
+    lucky::PillToggle compareButton { lucky::PillToggle::Icon::none, "COMPARE", true };
     lucky::CompareNotice compareNotice;
     lucky::LabelTabs mixTabs { LuckyCompressorProcessor::mixModes };
     std::optional<bool> shownBlendMode;
-    juce::TooltipWindow tooltips { this, 500 };
+    lucky::InfoBar infoBar { *this };
     std::optional<lucky::Mode> shownMode;
     /** The VCA Auto release caption the release knob shows, so its spec is only rebuilt when the text changes. */
     std::optional<juce::String> shownAutoCaption;

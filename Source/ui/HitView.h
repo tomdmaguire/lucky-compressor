@@ -83,7 +83,7 @@ private:
 
     /** "COLOUR | OFF 1× 5× 20×" in one outlined pill: the chosen step is filled in the mode's colour. Hovering it
         keeps the harmonics panel showing. */
-    struct ColourSteps final : juce::Component
+    struct ColourSteps final : juce::Component, juce::SettableTooltipClient
     {
         static constexpr float labelWidth = 62.0f, stepWidth = 34.0f;
 

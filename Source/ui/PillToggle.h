@@ -6,7 +6,7 @@
 namespace lucky
 {
 
-/** An on/off pill with an icon and a label, like "GR" with an eye: grey while off; while on, outlined (and, if
+/** An on/off pill with a label and maybe an icon, like "GR" with an eye: grey while off; while on, outlined (and, if
     asked, tinted) in the accent colour. The owner decides what a click does (it may ask first). */
 class PillToggle final : public juce::Component,
                          public juce::SettableTooltipClient
@@ -14,8 +14,8 @@ class PillToggle final : public juce::Component,
 public:
     enum class Icon
     {
-        eye, ///< open while on, crossed out while off
-        ear  ///< for listening: Compare
+        none,
+        eye ///< open while on, crossed out while off
     };
 
     static constexpr int height = 24;

@@ -27,6 +27,7 @@ constexpr double readoutWindowSeconds = 0.3;
 const juce::String showReductionKey { "showGainReduction" };
 const juce::String askBeforeReductionKey { "askBeforeShowingGainReduction" };
 const juce::String explainLabKey { "explainLab" };
+const juce::String showInfoBarKey { "showInfoBar" };
 /** VCA Auto sits one switch position past 1.2 s on the release dial. */
 constexpr float autoReleasePositionMs = 2400.0f;
 
@@ -272,20 +273,6 @@ LuckyCompressorView::ModeTab::ModeTab (Mode m) : juce::Button (modes::name (m)),
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
 }
 
-void LuckyCompressorView::ModeTab::mouseEnter (const juce::MouseEvent& event)
-{
-    juce::Button::mouseEnter (event);
-    if (onHover)
-        onHover (true);
-}
-
-void LuckyCompressorView::ModeTab::mouseExit (const juce::MouseEvent& event)
-{
-    juce::Button::mouseExit (event);
-    if (onHover)
-        onHover (false);
-}
-
 void LuckyCompressorView::ModeTab::paintButton (juce::Graphics& g, bool isMouseOver, bool)
 {
     const auto bounds = getLocalBounds().toFloat();
@@ -387,13 +374,6 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
                 setComparing (false);
         };
         tab->setTooltip (lucky::tips::mode (static_cast<Mode> (m)));
-        tab->onHover = [this, &modeTab = *tab] (bool hovered)
-        {
-            if (hovered)
-                showTip (modeTab);
-            else
-                tooltips.hideTip();
-        };
         addAndMakeVisible (*tab);
     }
 
@@ -453,6 +433,9 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
     compareButton.onClick = [this] { setComparing (! comparing); };
     addAndMakeVisible (compareButton);
     addChildComponent (compareNotice);
+    menuButton.setTooltip ("Menu: window size, the info bar and the prompts.");
+    addChildComponent (infoBar);
+    infoBar.setVisible (settings->getBool (showInfoBarKey, true));
 
     labView = owner.getInstanceView().labOpen;
     showLabState();
@@ -653,7 +636,7 @@ void LuckyCompressorView::timerCallback()
 
 juce::Rectangle<int> LuckyCompressorView::stripArea() const
 {
-    return getLocalBounds().removeFromBottom (stripHeight);
+    return getLocalBounds().withTrimmedBottom (infoBar.isVisible() ? lucky::InfoBar::height : 0).removeFromBottom (stripHeight);
 }
 
 juce::Rectangle<int> LuckyCompressorView::controlRowArea() const
@@ -678,6 +661,8 @@ void LuckyCompressorView::resized()
         tabs[static_cast<size_t> (m)]->setBounds (m == 0 ? top : top.removeFromRight (tabWidth));
 
     auto row = bounds.removeFromTop (bottomRowHeight).reduced (20, 0);
+    if (infoBar.isVisible())
+        infoBar.setBounds (bounds.removeFromBottom (lucky::InfoBar::height));
     auto strip = bounds.removeFromBottom (stripHeight);
     if (labView)
     {
@@ -756,6 +741,7 @@ void LuckyCompressorView::showMenu()
     if (addWindowSizeMenu)
         addWindowSizeMenu (menu);
     menu.addSeparator();
+    menu.addItem ("Show info bar", true, infoBar.isVisible(), [this] { setInfoBarShown (! infoBar.isVisible()); });
     menu.addItem ("Explain the Lab", true, settings->getBool (explainLabKey, true),
                   [this] { settings->setBool (explainLabKey, ! settings->getBool (explainLabKey, true)); });
     menu.addItem ("Ask before showing GR", true, settings->getBool (askBeforeReductionKey, true),
@@ -768,7 +754,7 @@ void LuckyCompressorView::showLabState()
     hitView.setVisible (labView);
     liveView.setVisible (labView);
     labButton.setToggleState (labView, juce::dontSendNotification);
-    labButton.setTooltip (labView ? "Close the Lab" : "The Lab: explore how your settings work, try them on a test snare and hear each classic's tone.");
+    labButton.setTooltip (labView ? "The Lab: close it to mix by ear" : "The Lab: explore how your settings work, try them on a test snare and hear each classic's tone.");
     owner.setLabColour (labView);
 }
 
@@ -805,10 +791,14 @@ void LuckyCompressorView::toggleLab (bool on)
     juce::CallOutBox::launchAsynchronously (std::move (prompt), getLabButtonArea(), this);
 }
 
-void LuckyCompressorView::showTip (ModeTab& tab)
+void LuckyCompressorView::setInfoBarShown (bool shown)
 {
-    const auto under = tab.getScreenBounds();
-    tooltips.displayTip ({ under.getX() + 12, under.getBottom() + 4 }, tab.getTooltip());
+    settings->setBool (showInfoBarKey, shown);
+    infoBar.setVisible (shown);
+    if (onBaseHeightChanged)
+        onBaseHeightChanged (getBaseHeight());
+    resized();
+    repaint();
 }
 
 void LuckyCompressorView::updateCompareNotice()
@@ -834,7 +824,7 @@ void LuckyCompressorView::setReductionShown (bool shown)
 {
     reductionShown = shown;
     eyeButton.setOn (shown);
-    eyeButton.setTooltip (shown ? "Hide the gain reduction" : "Show the gain reduction (GR): how much it's compressing");
+    eyeButton.setTooltip (shown ? "Gain reduction (GR): hide the number" : "Gain reduction (GR): show how much it's compressing, as a number");
     settings->setBool (showReductionKey, shown);
     repaint (reductionNumberArea());
 }
