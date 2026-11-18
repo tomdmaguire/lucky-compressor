@@ -120,11 +120,10 @@ public:
 
     InstanceView& getInstanceView() noexcept { return instanceView; }
 
-    /** How Compare plays your audio now: the gain (dB) that matches it to the compressed sound's loudness, and
-        whether turning up stopped short to keep its peaks below -1 dBFS. */
+    /** How Compare plays your audio now: whether turning it up to the compressed sound's loudness stopped short to
+        keep its peaks below -1 dBFS. */
     struct CompareMatch
     {
-        float gainDb = 0.0f;
         bool limited = false;
     };
 
@@ -133,7 +132,7 @@ public:
     {
         if (! compareMatched.load())
             return std::nullopt;
-        return CompareMatch { juce::Decibels::gainToDecibels (engine.getUncompressedTarget()), compareLimited.load() };
+        return CompareMatch { compareLimited.load() };
     }
 
     /** Message thread: renders the Lab's test hit with the current settings and plays it. */
