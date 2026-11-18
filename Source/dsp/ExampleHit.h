@@ -12,8 +12,6 @@ struct HitTrace
 {
     /** Mono input and output (before make-up, combined with the dry signal by Mix or Blend) of the shown window. */
     std::vector<float> input, output;
-    /** The compressed (and coloured) signal alone, before it is combined with the dry one. */
-    std::vector<float> wet;
     /** Gain reduction in dB for each sample of the window. */
     std::vector<float> reduction;
     double sampleRate = 48000.0;
@@ -36,7 +34,7 @@ inline constexpr int hitsBefore = 3;
     is chosen and a slow release shows as a line still climbing at the right edge. */
 inline constexpr double windowSeconds = 0.6;
 
-/** Loudest the test hit may be once compressed and matched, so auditioning it can't clip. */
+/** Loudest the test hit may be, compressed or matched, so auditioning it can't clip. */
 inline constexpr float hitCeiling = 0.89f;
 
 /** Peak level of the test hit (about −6 dBFS): loud enough to reach the default thresholds, quiet enough to
@@ -51,15 +49,15 @@ std::vector<float> makeHit (double rate = sampleRate);
 /** Runs the hit (after hitsBefore identical hits, so the detector is in a realistic state) through the settings. */
 HitTrace simulate (const DetectorSettings&, double windowSeconds, double rate = sampleRate, Blend = {}, const ColourSettings& = {});
 
-/** The test hit ready to play: as it is, and compressed exactly as the Lab shows it. With match, it is level
-    matched the way your audio is: the compressed hit is brought to the raw hit's loudness before Mix or Blend, the
-    result is trimmed to the raw hit's loudness, then turned down if needed to stay under hitCeiling. */
+/** The test hit ready to play: compressed as you'd hear it (the blend's wet part includes the make-up), and raw
+    at the compressed hit's loudness for comparing, the way Compare plays your audio. Both are turned down by the
+    same amount if either would pass hitCeiling. */
 struct HitRender
 {
     std::vector<float> raw, compressed;
 };
 
-HitRender renderHit (const DetectorSettings&, double rate, bool match, Blend = {}, const ColourSettings& = {});
+HitRender renderHit (const DetectorSettings&, double rate, Blend = {}, const ColourSettings& = {});
 } // namespace example_hit
 
 } // namespace lucky

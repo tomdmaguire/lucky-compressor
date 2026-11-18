@@ -1,7 +1,7 @@
 #include "PluginEditor.h"
+#include "ui/Prompt.h"
 #include "dsp/ExampleHit.h"
 #include "ui/ModeColours.h"
-#include "ui/RevealPrompt.h"
 #include "ui/Tips.h"
 
 namespace
@@ -14,13 +14,19 @@ namespace format = lucky::format;
 constexpr int topBarHeight = lucky::theme::topBarHeight;
 constexpr int brandWidth = 230;
 constexpr int menuWidth = 56;
-constexpr int stripHeight = 172;
-constexpr int tipsHeight = 38;
-constexpr float liveShare = 0.6f;
-const juce::String showTipsKey { "showTips" };
+constexpr int stripHeight = 158;
+constexpr int bottomRowHeight = 44;
+static_assert (LuckyCompressorView::compactHeight == topBarHeight + stripHeight + bottomRowHeight);
+constexpr float liveShare = 0.5f;
+/** The Threshold glow fills the dial inside its ring. */
+constexpr float thresholdGlowRadius = 37.0f;
+/** How far back the glow looks for the deepest reduction, so it follows the music without flickering. */
+constexpr double glowWindowSeconds = 0.04;
+/** How far back the GR number looks for the deepest reduction, so it is steady enough to read. */
+constexpr double readoutWindowSeconds = 0.3;
 const juce::String showReductionKey { "showGainReduction" };
-const juce::String showLabKey { "showLab" };
 const juce::String askBeforeReductionKey { "askBeforeShowingGainReduction" };
+const juce::String explainLabKey { "explainLab" };
 /** VCA Auto sits one switch position past 1.2 s on the release dial. */
 constexpr float autoReleasePositionMs = 2400.0f;
 
@@ -107,47 +113,37 @@ Knob::Spec shownSpec (const juce::String& label, const Scale& scale, Knob::Look 
 /** Separates two parts of a dial caption, as in "Dial 5 · Tight". */
 const juce::String dot { juce::CharPointer_UTF8 (" \xc2\xb7 ") };
 
-juce::String thresholdCaption (float db)
+/** Threshold on one dB scale in every mode (turn left for more compression), with the mode's reach lit. In the
+    Lab view, FET and Opto also show the hardware's own control: its Input or Peak Reduction setting. */
+Knob::Spec amountSpec (Mode mode, bool labView)
 {
-    return "= threshold " + format::decibels (db);
-}
-
-Knob::Spec amountSpec (Mode mode)
-{
-    const auto d = modes::defaults (mode).thresholdDb;
+    constexpr auto low = modes::minThresholdDb, high = modes::maxThresholdDb;
     Knob::Spec spec;
-    spec.defaultValue = d;
-    switch (mode)
-    {
-        case Mode::clean:
-        case Mode::vca:
-        {
-            const auto low = mode == Mode::clean ? modes::minThresholdDb : modes::classicMinThresholdDb;
-            spec.label = "Threshold";
-            spec.toPosition = [low] (float v) { return (v - low) / -low; };
-            spec.fromPosition = [low] (float p) { return low - low * p; };
-            spec.text = [] (float v) { return format::decibels (v); };
-            break;
-        }
-        case Mode::fet:
-            spec.label = "Input";
-            spec.toPosition = [] (float v) { return v / modes::classicMinThresholdDb; };
-            spec.fromPosition = [] (float p) { return p * modes::classicMinThresholdDb; };
-            spec.text = [] (float v) { return "+" + juce::String (juce::roundToInt (-v)) + " dB"; };
-            spec.caption = thresholdCaption;
-            break;
-        case Mode::opto:
-            spec.label = "Peak Reduction";
-            spec.toPosition = [] (float v) { return v / modes::classicMinThresholdDb; };
-            spec.fromPosition = [] (float p) { return p * modes::classicMinThresholdDb; };
-            spec.text = [] (float v) { return juce::String (juce::roundToInt (-v / modes::optoDbPerPeakReduction)); };
-            spec.caption = thresholdCaption;
-            break;
-    }
+    spec.label = "Threshold";
+    spec.defaultValue = modes::defaults (mode).thresholdDb;
+    spec.toPosition = [] (float v) { return (v - low) / (high - low); };
+    spec.fromPosition = [] (float p) { return low + p * (high - low); };
+    spec.usableFrom = spec.toPosition (mode == Mode::clean ? modes::minThresholdDb : modes::classicMinThresholdDb);
+    spec.startLabel = format::decibels (low);
+    spec.endLabel = "0 dB";
+    spec.text = [] (float v) { return format::decibels (v); };
+    if (labView && mode == Mode::fet)
+        spec.caption = [] (float v) { return "Input +" + juce::String (juce::roundToInt (-v)) + " dB"; };
+    if (labView && mode == Mode::opto)
+        spec.caption = [] (float v) { return "Peak Reduction " + juce::String (juce::roundToInt (-v / modes::optoDbPerPeakReduction)); };
     return spec;
 }
 
-Knob::Spec ratioSpec (Mode mode)
+/** Outside the Lab view a dial shows no words for what its value does ("Punchy"), only the value. */
+Knob::Spec forView (Knob::Spec spec, bool labView)
+{
+    if (! labView)
+        spec.heldCaption = nullptr;
+    return spec;
+}
+
+/** Ratio; Opto's is fixed, and the Lab view adds that its knee is soft. */
+Knob::Spec ratioSpec (Mode mode, bool labView)
 {
     switch (mode)
     {
@@ -156,7 +152,7 @@ Knob::Spec ratioSpec (Mode mode)
         case Mode::vca: return switchedSpec ("Ratio", ratioScale(), modes::vcaRatios, 4.0f, format::ratio);
         case Mode::opto: break;
     }
-    return shownSpec ("Ratio", ratioScale(), Knob::Look::fixed, ratioScale().position (modes::optoRatio), format::approx + "3:1", "Fixed" + dot + "Soft");
+    return shownSpec ("Ratio", ratioScale(), Knob::Look::fixed, ratioScale().position (modes::optoRatio), format::approx + "3:1", labView ? "Fixed" + dot + "Soft" : juce::String ("Fixed"));
 }
 
 Knob::Spec attackSpec (Mode mode)
@@ -219,7 +215,7 @@ Knob::Spec releaseSpec (Mode mode)
         case Mode::opto: break;
     }
 
-    auto spec = shownSpec ("Release", releaseScale(), Knob::Look::follows, 0.0f, {}, "Follows the music");
+    auto spec = shownSpec ("Release", releaseScale(), Knob::Look::follows, 0.0f, {}, "Follows audio");
     spec.toPosition = [] (float seconds) { return releaseScale().position (seconds * 1000.0f); };
     spec.text = [] (float seconds) { return format::time (seconds * 1000.0f); };
     return spec;
@@ -253,41 +249,18 @@ Knob::Spec mixSpec()
     return spec;
 }
 
-/** How far either side of the 1× tick (as a fraction of the dial) a drag snaps to exactly 1×: about 6 px of drag. */
-constexpr float likeHardwareDetent = 0.03f;
-
-/** Colour from Off straight to 1× (typical hardware, ticked just after Off) and on to 20×, exaggerated so it can
-    be heard. Clean has none. */
-Knob::Spec colourSpec (Mode mode)
+/** The compressed signal's make-up gain, before Mix or Blend; remembered per mode. */
+Knob::Spec makeupSpec()
 {
+    constexpr auto low = LuckyCompressorProcessor::minMakeupDb, high = LuckyCompressorProcessor::maxMakeupDb;
     Knob::Spec spec;
-    spec.label = "Colour";
-    if (mode == Mode::clean)
-    {
-        spec.look = Knob::Look::unavailable;
-        return spec;
-    }
-
-    const juce::String times (juce::CharPointer_UTF8 ("\xc3\x97"));
-    spec.toPosition = [] (float v) { return lucky::Colour::positionOf (v / 100.0f); };
-    spec.fromPosition = [] (float p) { return lucky::Colour::amountAt (p) * 100.0f; };
-    spec.defaultValue = 100.0f;
-    spec.tickAt = lucky::Colour::offPosition;
-    spec.tickDetent = likeHardwareDetent;
-    spec.startLabel = "Off";
-    spec.endLabel = juce::String (juce::roundToInt (lucky::Colour::maxAmount)) + times;
-    spec.text = [times] (float v)
-    {
-        if (v < 0.5f)
-            return juce::String ("Off");
-        return (v >= 995.0f ? juce::String (juce::roundToInt (v / 100.0f)) : juce::String (v / 100.0f, 1)) + times;
-    };
-    spec.caption = [] (float v)
-    {
-        if (juce::approximatelyEqual (v, 100.0f))
-            return juce::String ("Like the hardware");
-        return v > 100.0f ? juce::String ("Exaggerated") : juce::String();
-    };
+    spec.label = "Make-up";
+    spec.toPosition = [] (float v) { return (v - low) / (high - low); };
+    spec.fromPosition = [] (float p) { return low + p * (high - low); };
+    spec.tickAt = spec.toPosition (0.0f);
+    spec.startLabel = format::decibels (low);
+    spec.endLabel = "+" + juce::String (juce::roundToInt (high)) + " dB";
+    spec.text = format::decibels;
     return spec;
 }
 
@@ -297,6 +270,20 @@ LuckyCompressorView::ModeTab::ModeTab (Mode m) : juce::Button (modes::name (m)),
 {
     setWantsKeyboardFocus (false);
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+void LuckyCompressorView::ModeTab::mouseEnter (const juce::MouseEvent& event)
+{
+    juce::Button::mouseEnter (event);
+    if (onHover)
+        onHover (true);
+}
+
+void LuckyCompressorView::ModeTab::mouseExit (const juce::MouseEvent& event)
+{
+    juce::Button::mouseExit (event);
+    if (onHover)
+        onHover (false);
 }
 
 void LuckyCompressorView::ModeTab::paintButton (juce::Graphics& g, bool isMouseOver, bool)
@@ -326,6 +313,65 @@ void LuckyCompressorView::ModeTab::paintButton (juce::Graphics& g, bool isMouseO
     }
 }
 
+LuckyCompressorView::LabButton::LabButton() : juce::Button ("The Lab")
+{
+    setWantsKeyboardFocus (false);
+    setMouseCursor (juce::MouseCursor::PointingHandCursor);
+}
+
+namespace
+{
+constexpr float labMarkSize = 16.0f, labGap = 9.0f, labPadding = 18.0f, labArrowWidth = 9.0f;
+const juce::String labText { "THE LAB" };
+juce::FontOptions labFont() { return lucky::theme::labelFont (12.0f).withStyle ("Bold"); }
+} // namespace
+
+int LuckyCompressorView::LabButton::getIdealWidth() const
+{
+    return juce::roundToInt (labPadding * 2.0f + labMarkSize + labGap * 2.0f + juce::GlyphArrangement::getStringWidth (labFont(), labText) + 6.0f
+                             + labArrowWidth);
+}
+
+void LuckyCompressorView::LabButton::paintButton (juce::Graphics& g, bool isMouseOver, bool)
+{
+    const auto open = getToggleState();
+    const auto pill = getLocalBounds().toFloat();
+    g.setColour (colour.withAlpha ((open ? 0.29f : 0.11f) + (isMouseOver ? 0.06f : 0.0f)));
+    g.fillRoundedRectangle (pill, pill.getHeight() * 0.5f);
+
+    auto content = pill.reduced (labPadding, 0.0f);
+    const auto mark = content.removeFromLeft (labMarkSize).withSizeKeepingCentre (labMarkSize, labMarkSize);
+    if (open)
+    {
+        lucky::ripple::paint (g, mark, colour);
+    }
+    else
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        for (const auto offset : { 0.0, 0.5 })
+        {
+            const auto phase = static_cast<float> (std::fmod (now / pulseSeconds + offset, 1.0));
+            const auto radius = labMarkSize * 0.5f * (0.35f + 0.65f * phase);
+            g.setColour (colour.withAlpha (0.75f * (1.0f - phase)));
+            g.drawEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (mark.getCentre()), 1.3f);
+        }
+        g.setColour (colour);
+        g.fillEllipse (mark.withSizeKeepingCentre (6.0f, 6.0f));
+    }
+
+    const auto arrow = content.removeFromRight (labArrowWidth).withSizeKeepingCentre (labArrowWidth, 5.0f);
+    juce::Path chevron;
+    chevron.startNewSubPath (arrow.getX(), open ? arrow.getBottom() : arrow.getY());
+    chevron.lineTo (arrow.getCentreX(), open ? arrow.getY() : arrow.getBottom());
+    chevron.lineTo (arrow.getRight(), open ? arrow.getBottom() : arrow.getY());
+    g.setColour (colour);
+    g.strokePath (chevron, juce::PathStrokeType (1.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    g.setColour (open || isMouseOver ? juce::Colours::white : lucky::theme::text);
+    g.setFont (labFont());
+    g.drawText (labText, content.reduced (labGap, 0.0f), juce::Justification::centred);
+}
+
 LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
     : owner (processor),
       liveView (processor.getEngine(), [&processor] { return processor.getSampleRate(); })
@@ -336,19 +382,25 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
         tab = std::make_unique<ModeTab> (static_cast<Mode> (m));
         tab->onClick = [this, m]
         {
-            grabKeyboardFocus();
             owner.switchMode (static_cast<Mode> (m));
-            setComparing (false);
+            if (comparing)
+                setComparing (false);
         };
+        tab->onHover = [this, m] (bool hovered) { showTip (hovered ? std::optional<Mode> (static_cast<Mode> (m)) : std::nullopt); };
         addAndMakeVisible (*tab);
     }
 
     lucky::setUpMenuButton (menuButton);
     menuButton.onClick = [this] { showMenu(); };
     addAndMakeVisible (menuButton);
+    labButton.onClick = [this] { toggleLab (! labView); };
+    addAndMakeVisible (labButton);
 
     addAndMakeVisible (liveView);
     addAndMakeVisible (hitView);
+
+    thresholdGlow.reductionSource = [this] { return lucky::LiveView::recentReductionDb (owner.getEngine(), owner.getSampleRate(), glowWindowSeconds); };
+    addAndMakeVisible (thresholdGlow);
 
     for (int c = 0; c < numControls; ++c)
     {
@@ -356,12 +408,9 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
         const auto control = static_cast<Control> (c);
         knob.onGestureStart = [this, control]
         {
-            grabKeyboardFocus();
             auto& id = gestureIds[static_cast<size_t> (control)];
             id = parameterIdFor (control);
             owner.getParameters().getParameter (id)->beginChangeGesture();
-            if (control == colour)
-                hitView.holdColour (true);
             if (control == release)
                 owner.getParameters().getParameter (LuckyCompressorProcessor::autoReleaseId)->beginChangeGesture();
         };
@@ -371,70 +420,51 @@ LuckyCompressorView::LuckyCompressorView (LuckyCompressorProcessor& processor)
             if (id.isNotEmpty())
                 owner.getParameters().getParameter (id)->endChangeGesture();
             id.clear();
-            if (control == colour)
-                hitView.holdColour (false);
             if (control == release)
                 owner.getParameters().getParameter (LuckyCompressorProcessor::autoReleaseId)->endChangeGesture();
         };
-        knob.onChange = [this, control] (float value)
-        {
-            setKnobValue (control, value);
-            if (control == colour)
-                hitView.revealColour();
-        };
+        knob.onChange = [this, control] (float value) { setKnobValue (control, value); };
         addAndMakeVisible (knob);
     }
-    knobs[colour].setTooltip ("Colour: the tone of the classic hardware. 1" + juce::String (juce::CharPointer_UTF8 ("\xc3\x97"))
-                              + " is like the hardware, which is subtle; turn it up to hear it.");
+    knobs[makeup].setTooltip ("Make-up: turns the compressed sound up (or down) before it's mixed with the original. "
+                              "Compare with uncompressed plays the original at the same loudness.");
     mixTabs.setTooltips ({ "Mix: crossfade between the original and the compressed sound. Lower it to bring the hits' punch back "
                            "while keeping the quiet parts lifted (parallel compression).",
                            "Blend: the original stays at 0 dB and the knob adds the compressed sound underneath, as in New York "
                            "style parallel compression." });
     mixTabs.onChoose = [this] (int index)
     {
-        grabKeyboardFocus();
         setParameter (LuckyCompressorProcessor::mixModeId, static_cast<float> (index));
         sync();
     };
     addAndMakeVisible (mixTabs);
 
-    compareHint.setTooltip ("Hear your sound without compression, at the same loudness, then switch back.");
-    compareHint.onClick = [this]
-    {
-        grabKeyboardFocus();
-        toggleComparing();
-    };
-    addChildComponent (compareHint);
-    compareNotice.onTurnOff = [this]
-    {
-        grabKeyboardFocus();
-        setComparing (false);
-    };
-    addChildComponent (compareNotice);
+    eyeButton.onClick = [this] { eyeClicked(); };
+    addAndMakeVisible (eyeButton);
+    compareButton.setTooltip ("Hear your sound without compression, at the same loudness.");
+    compareButton.onClick = [this] { setComparing (! comparing); };
+    addAndMakeVisible (compareButton);
 
-    matchSwitch.setTooltip ("Turns the compressed sound up to match the original's loudness, so you hear the shape, not the level");
-    matchSwitch.onToggle = [this] (bool on)
+    labView = owner.getInstanceView().labOpen;
+    showLabState();
+    setReductionShown (settings->getBool (showReductionKey, false));
+    hitView.onColourChosen = [this] (float percent)
     {
-        grabKeyboardFocus();
-        setParameter (LuckyCompressorProcessor::matchId, on ? 1.0f : 0.0f);
+        setParameter (LuckyCompressorProcessor::colourId, percent);
+        sync();
     };
-    addAndMakeVisible (matchSwitch);
-
-    tipsShown = settings->getBool (showTipsKey, true);
-    compareHint.setVisible (tipsShown);
-    labShown = settings->getBool (showLabKey, true);
-    hitView.setVisible (labShown);
-    liveView.setReductionShown (settings->getBool (showReductionKey, false));
-    liveView.onEyeClicked = [this] { eyeClicked(); };
     hitView.onPlayHit = [this]
     {
-        grabKeyboardFocus();
         owner.playTestHit();
         hitView.flashHit();
     };
-    setWantsKeyboardFocus (true);
     sync();
     startTimerHz (30);
+}
+
+LuckyCompressorView::~LuckyCompressorView()
+{
+    owner.setLabColour (false);
 }
 
 void LuckyCompressorView::setParameter (const juce::String& id, float value)
@@ -465,7 +495,7 @@ void LuckyCompressorView::setKnobValue (Control control, float value)
         if (value >= 0.0f)
             set (LuckyCompressorProcessor::releaseId, value);
     }
-    else if (control != numControls)
+    else
     {
         set (parameterIdFor (control), value);
     }
@@ -480,7 +510,7 @@ juce::String LuckyCompressorView::parameterIdFor (Control control) const
         case ratio: return LuckyCompressorProcessor::ratioId;
         case attack: return LuckyCompressorProcessor::attackId;
         case release: return LuckyCompressorProcessor::releaseId;
-        case colour: return LuckyCompressorProcessor::colourId;
+        case makeup: return LuckyCompressorProcessor::makeupId;
         case mix: return owner.isBlendMode() ? LuckyCompressorProcessor::blendId : LuckyCompressorProcessor::mixId;
         case numControls: break;
     }
@@ -496,14 +526,15 @@ float LuckyCompressorView::releaseSeconds() const
 void LuckyCompressorView::applyMode (Mode mode)
 {
     shownMode = mode;
+    shownAutoCaption.reset();
     for (auto& tab : tabs)
         tab->setToggleState (tab->mode == mode, juce::dontSendNotification);
 
-    knobs[amount].setSpec (amountSpec (mode));
-    knobs[ratio].setSpec (ratioSpec (mode));
-    knobs[attack].setSpec (attackSpec (mode));
-    knobs[release].setSpec (releaseSpec (mode));
-    knobs[colour].setSpec (colourSpec (mode));
+    knobs[amount].setSpec (amountSpec (mode, labView));
+    knobs[ratio].setSpec (ratioSpec (mode, labView));
+    knobs[attack].setSpec (forView (attackSpec (mode), labView));
+    knobs[release].setSpec (forView (releaseSpec (mode), labView));
+    knobs[makeup].setSpec (makeupSpec());
     const auto clean = mode == Mode::clean;
     knobs[attack].setTooltip (clean ? "FET reaches 20 " + format::micro + "s to 0.8 ms, VCA 0.1 to 30 ms, Opto is fixed at 10 ms. "
                                       "Switch modes to see each one's range on this dial."
@@ -511,7 +542,6 @@ void LuckyCompressorView::applyMode (Mode mode)
     knobs[release].setTooltip (clean ? juce::String ("FET reaches 50 ms to 1.1 s, VCA 0.1 to 1.2 s or Auto, and Opto follows the music. "
                                                      "Switch modes to see each one's range on this dial.")
                                      : juce::String());
-    modeTip = lucky::tips::mode (mode);
     applyAccent();
 }
 
@@ -530,13 +560,17 @@ void LuckyCompressorView::applyAccent()
     mixTabs.setColour (shared);
     liveView.setColour (colourNow);
     hitView.setColour (colourNow);
-    matchSwitch.setColour (colourNow);
+    thresholdGlow.setColour (colourNow);
+    thresholdGlow.setActive (! comparing);
+    labButton.colour = colourNow;
+    labButton.repaint();
+    eyeButton.setColour (colourNow);
+    compareButton.setColour (lucky::theme::modeColour (shownMode.value_or (Mode::clean)));
     for (auto& tab : tabs)
     {
         tab->comparing = comparing;
         tab->repaint();
     }
-    compareNotice.setVisible (comparing);
     repaint();
 }
 
@@ -548,8 +582,12 @@ void LuckyCompressorView::sync()
 
     const auto controls = modes::constrain (mode, owner.getControls());
     const auto detector = owner.getDetectorSettings();
-    hitView.update (detector, lucky::example_hit::windowSeconds, owner.getBlend(), owner.getColour());
-    knobs[colour].setValue (owner.getParameters().getRawParameterValue (LuckyCompressorProcessor::colourId)->load());
+    if (labView)
+    {
+        hitView.update (detector, lucky::example_hit::windowSeconds, owner.getBlend(), owner.getColour());
+        hitView.setColourAmount (owner.getParameters().getRawParameterValue (LuckyCompressorProcessor::colourId)->load(), mode != Mode::clean);
+    }
+    knobs[makeup].setValue (owner.getParameters().getRawParameterValue (LuckyCompressorProcessor::makeupId)->load());
     const auto blendMode = owner.isBlendMode();
     if (shownBlendMode != blendMode)
     {
@@ -569,12 +607,15 @@ void LuckyCompressorView::sync()
     else
         knobs[release].setValue (controls.releaseMs);
 
-    auto releaseSpecNow = knobs[release].getSpec();
-    if (mode == Mode::vca)
+    if (const auto autoCaption = controls.autoRelease ? format::approx + " " + format::time (releaseSeconds() * 1000.0f) + " now" : juce::String();
+        mode == Mode::vca && shownAutoCaption != autoCaption)
     {
-        const auto autoCaption = controls.autoRelease ? format::approx + " " + format::time (releaseSeconds() * 1000.0f) + " now" : juce::String();
+        shownAutoCaption = autoCaption;
+        auto releaseSpecNow = knobs[release].getSpec();
         releaseSpecNow.caption = [autoCaption] (float) { return autoCaption; };
-        releaseSpecNow.heldCaption = [autoCaption] (float ms) { return autoCaption.isNotEmpty() ? autoCaption : lucky::tips::releaseWord (ms); };
+        releaseSpecNow.heldCaption = nullptr;
+        if (labView)
+            releaseSpecNow.heldCaption = [autoCaption] (float ms) { return autoCaption.isNotEmpty() ? autoCaption : lucky::tips::releaseWord (ms); };
         knobs[release].setSpec (releaseSpecNow);
     }
 
@@ -584,21 +625,17 @@ void LuckyCompressorView::sync()
         comparing = comparingNow;
         applyAccent();
     }
-    const auto matching = parameters.getRawParameterValue (LuckyCompressorProcessor::matchId)->load() > 0.5f;
-    matchSwitch.setOn (matching);
-    compareNotice.setBody (matching ? "Your sound without compression, at the same loudness." : "Your sound without compression.");
+    compareButton.setOn (comparing);
     liveView.setThreshold (detector.thresholdDb);
-    liveView.repaint();
+    if (owner.getInstanceView().labOpen != labView)
+        setLabView (owner.getInstanceView().labOpen);
 }
 
 void LuckyCompressorView::timerCallback()
 {
-    if (focusTriesLeft > 0 && isShowing())
-    {
-        grabKeyboardFocus();
-        focusTriesLeft = hasKeyboardFocus (false) ? 0 : focusTriesLeft - 1;
-    }
     sync();
+    if (reductionShown)
+        repaint (reductionNumberArea());
 }
 
 juce::Rectangle<int> LuckyCompressorView::stripArea() const
@@ -606,11 +643,14 @@ juce::Rectangle<int> LuckyCompressorView::stripArea() const
     return getLocalBounds().removeFromBottom (stripHeight);
 }
 
-juce::Rectangle<int> LuckyCompressorView::tipsArea() const
+juce::Rectangle<int> LuckyCompressorView::controlRowArea() const
 {
-    if (! tipsShown)
-        return {};
-    return getLocalBounds().withTrimmedTop (topBarHeight).removeFromTop (tipsHeight);
+    return getLocalBounds().withTrimmedTop (topBarHeight).removeFromTop (bottomRowHeight);
+}
+
+juce::Rectangle<int> LuckyCompressorView::reductionNumberArea() const
+{
+    return { eyeButton.getRight() + 10, eyeButton.getY(), 90, eyeButton.getHeight() };
 }
 
 void LuckyCompressorView::resized()
@@ -624,29 +664,28 @@ void LuckyCompressorView::resized()
     for (int m = lucky::numModes; --m >= 0;)
         tabs[static_cast<size_t> (m)]->setBounds (m == 0 ? top : top.removeFromRight (tabWidth));
 
+    auto row = bounds.removeFromTop (bottomRowHeight).reduced (20, 0);
     auto strip = bounds.removeFromBottom (stripHeight);
-    if (tipsShown)
-        bounds.removeFromTop (tipsHeight);
+    if (labView)
+    {
+        liveView.setBounds (bounds.removeFromLeft (juce::roundToInt (static_cast<float> (bounds.getWidth()) * liveShare)));
+        bounds.removeFromLeft (1);
+        hitView.setBounds (bounds);
+    }
 
-    const auto liveWidth = labShown ? juce::roundToInt (static_cast<float> (bounds.getWidth()) * liveShare) : bounds.getWidth();
-    liveView.setBounds (bounds.removeFromLeft (liveWidth));
-    bounds.removeFromLeft (1);
-    hitView.setBounds (bounds);
+    labButton.setBounds (row.withSizeKeepingCentre (labButton.getIdealWidth(), LabButton::height));
+    eyeButton.setBounds (row.removeFromLeft (eyeButton.getIdealWidth()).withSizeKeepingCentre (eyeButton.getIdealWidth(), lucky::PillToggle::height));
+    compareButton.setBounds (row.removeFromRight (compareButton.getIdealWidth()).withSizeKeepingCentre (compareButton.getIdealWidth(), lucky::PillToggle::height));
 
-    const auto matchWidth = matchSwitch.getIdealWidth();
-    matchSwitch.setBounds (liveView.getRight() - 18 - lucky::LiveView::eyeWidth - lucky::LiveView::readoutWidth - 16 - matchWidth,
-                           liveView.getY() + 10, matchWidth, 22);
-    matchSwitch.toFront (false);
-
-    if (tipsShown)
-        compareHint.setBounds (tipsArea().reduced (16, 0).removeFromRight (compareHint.getIdealWidth()).withSizeKeepingCentre (compareHint.getIdealWidth(), 26));
-    compareNotice.setCentrePosition (liveView.getBounds().getCentre().translated (0, 12));
-    compareNotice.toFront (false);
-
+    thresholdGlow.setBounds (strip);
     strip.removeFromTop (14);
     const auto cellWidth = strip.getWidth() / numControls;
     for (auto& knob : knobs)
         knob.setBounds (strip.removeFromLeft (cellWidth).withHeight (Knob::labelHeight + Knob::dialSize + Knob::captionHeight + 6));
+    const auto& dialKnob = knobs[amount].getBounds();
+    thresholdGlow.setDial ({ static_cast<float> (dialKnob.getCentreX() - thresholdGlow.getX()),
+                              static_cast<float> (dialKnob.getY() + Knob::labelHeight + Knob::dialSize / 2 - thresholdGlow.getY()) },
+                            thresholdGlowRadius);
     mixTabs.setBounds (knobs[mix].getBounds().withHeight (Knob::labelHeight + 4).withSizeKeepingCentre (130, Knob::labelHeight + 4));
 }
 
@@ -660,7 +699,7 @@ void LuckyCompressorView::paint (juce::Graphics& g)
     g.fillRect (top);
     g.setColour (theme::background);
     g.fillRect (top.getX() + brandWidth, top.getY(), 1, top.getHeight());
-    g.fillRect (top.getRight() - menuWidth - 1, top.getY(), 1, top.getHeight());
+    g.fillRect (menuButton.getX() - 1, top.getY(), 1, top.getHeight());
 
     const auto colourOfMode = accent();
     const auto logo = juce::Rectangle<float> (16.0f, (float) (topBarHeight - 28) * 0.5f, 28.0f, 28.0f);
@@ -669,49 +708,38 @@ void LuckyCompressorView::paint (juce::Graphics& g)
     g.setFont (theme::labelFont (17.0f).withStyle ("Bold"));
     g.drawText ("LUCKY COMPRESSOR", juce::Rectangle<int> (54, 0, brandWidth - 58, topBarHeight), juce::Justification::centredLeft);
 
-    g.setColour (theme::strip);
-    g.fillRect (liveView.getRight(), liveView.getY(), 1, liveView.getHeight());
-
-    if (tipsShown)
-    {
-        const auto area = tipsArea();
-        g.setColour (theme::strip);
-        g.fillRect (area);
-        g.setColour (theme::outline);
-        g.fillRect (area.withTop (area.getBottom() - 1));
-        auto text = area.reduced (22, 10).withTrimmedRight (compareHint.getIdealWidth() + 12);
-        g.setFont (juce::FontOptions (14.0f));
-        g.setColour (theme::textDim);
-        g.drawFittedText (modeTip, text, juce::Justification::centredLeft, 1, 0.9f);
-    }
-
-    auto strip = stripArea();
+    const auto strip = stripArea();
     g.setColour (theme::strip);
     g.fillRect (strip);
+
+    const auto row = controlRowArea();
+    g.setColour (theme::strip);
+    g.fillRect (row);
     g.setColour (theme::outline);
+    g.fillRect (row.withTop (row.getBottom() - 1));
     g.fillRect (strip.withHeight (1));
-
-}
-
-bool LuckyCompressorView::keyPressed (const juce::KeyPress& key)
-{
-    if (key.getTextCharacter() == 's' || key.getTextCharacter() == 'S')
+    if (labView)
     {
-        owner.playTestHit();
-        hitView.flashHit();
-        return true;
+        g.setColour (theme::strip);
+        g.fillRect (liveView.getRight(), liveView.getY(), 1, liveView.getHeight());
     }
-    if (key.getTextCharacter() == 'c' || key.getTextCharacter() == 'C')
+    if (tipMode)
     {
-        toggleComparing();
-        return true;
+        auto text = row.reduced (22, 0);
+        g.setColour (theme::modeColour (*tipMode));
+        g.fillEllipse (text.removeFromLeft (7).toFloat().withSizeKeepingCentre (7.0f, 7.0f));
+        g.setColour (theme::text);
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawFittedText (tips::mode (*tipMode), text.withTrimmedLeft (12), juce::Justification::centredLeft, 1, 0.9f);
     }
-    return false;
-}
-
-void LuckyCompressorView::mouseDown (const juce::MouseEvent&)
-{
-    grabKeyboardFocus();
+    else if (reductionShown)
+    {
+        const auto reduction = LiveView::recentReductionDb (owner.getEngine(), owner.getSampleRate(), readoutWindowSeconds);
+        g.setColour (theme::text);
+        g.setFont (theme::labelFont (12.0f));
+        g.drawText ((reduction > 0.05f ? format::minus : juce::String()) + juce::String (reduction, 1) + " dB", reductionNumberArea(),
+                    juce::Justification::centredLeft);
+    }
 }
 
 void LuckyCompressorView::showMenu()
@@ -720,49 +748,86 @@ void LuckyCompressorView::showMenu()
     menu.addSectionHeader (juce::String ("Lucky Compressor v") + JucePlugin_VersionString);
     if (addWindowSizeMenu)
         addWindowSizeMenu (menu);
-    juce::PopupMenu::Item compareItem ("Compare with uncompressed");
-    compareItem.setTicked (comparing).setAction ([this] { toggleComparing(); });
-    compareItem.shortcutKeyDescription = "C";
-    menu.addItem (compareItem);
     menu.addSeparator();
-    menu.addItem ("Show mode info", true, tipsShown, [this]
-                  {
-                      tipsShown = ! tipsShown;
-                      settings->setBool (showTipsKey, tipsShown);
-                      compareHint.setVisible (tipsShown);
-                      resized();
-                      repaint();
-                  });
-    menu.addItem ("Show Lab", true, labShown, [this]
-                  {
-                      labShown = ! labShown;
-                      settings->setBool (showLabKey, labShown);
-                      hitView.setVisible (labShown);
-                      resized();
-                      repaint();
-                  });
+    menu.addItem ("Explain the Lab", true, settings->getBool (explainLabKey, true),
+                  [this] { settings->setBool (explainLabKey, ! settings->getBool (explainLabKey, true)); });
     menu.addItem ("Ask before showing GR", true, settings->getBool (askBeforeReductionKey, true),
                   [this] { settings->setBool (askBeforeReductionKey, ! settings->getBool (askBeforeReductionKey, true)); });
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton));
 }
 
+void LuckyCompressorView::showLabState()
+{
+    hitView.setVisible (labView);
+    liveView.setVisible (labView);
+    labButton.setToggleState (labView, juce::dontSendNotification);
+    labButton.setTooltip (labView ? "Close the Lab" : "The Lab: explore how your settings work, try them on a test snare and hear each classic's tone.");
+    owner.setLabColour (labView);
+}
+
+void LuckyCompressorView::setLabView (bool on)
+{
+    labView = on;
+    owner.getInstanceView().labOpen = on;
+    showLabState();
+    if (shownMode)
+        applyMode (*shownMode);
+    if (onBaseHeightChanged)
+        onBaseHeightChanged (getBaseHeight());
+    resized();
+    sync();
+    repaint();
+}
+
+void LuckyCompressorView::toggleLab (bool on)
+{
+    setLabView (on);
+    auto& instance = owner.getInstanceView();
+    if (! on || instance.explainedLab || ! settings->getBool (explainLabKey, true))
+        return;
+
+    instance.explainedLab = true;
+    const juce::Component::SafePointer<LuckyCompressorView> safe (this);
+    auto prompt = std::make_unique<lucky::Prompt> (
+        lucky::theme::modeColour (owner.getMode()), lucky::Prompt::lab(),
+        [safe] (bool, bool dontShowAgain)
+        {
+            if (safe != nullptr && dontShowAgain)
+                safe->settings->setBool (explainLabKey, false);
+        });
+    juce::CallOutBox::launchAsynchronously (std::move (prompt), getLabButtonArea(), this);
+}
+
+void LuckyCompressorView::showTip (std::optional<Mode> mode)
+{
+    tipMode = mode;
+    for (auto* control : std::initializer_list<juce::Component*> { &eyeButton, &labButton, &compareButton })
+        control->setVisible (! tipMode);
+    repaint (controlRowArea());
+}
+
 void LuckyCompressorView::setReductionShown (bool shown)
 {
-    liveView.setReductionShown (shown);
+    reductionShown = shown;
+    eyeButton.setOn (shown);
+    eyeButton.setTooltip (shown ? "Hide the gain reduction" : "Show the gain reduction (GR): how much it's compressing");
     settings->setBool (showReductionKey, shown);
+    repaint (reductionNumberArea());
 }
 
 void LuckyCompressorView::eyeClicked()
 {
-    if (liveView.isReductionShown() || ! settings->getBool (askBeforeReductionKey, true))
+    auto& instance = owner.getInstanceView();
+    if (reductionShown || instance.askedAboutGainReduction || ! settings->getBool (askBeforeReductionKey, true))
     {
-        setReductionShown (! liveView.isReductionShown());
+        setReductionShown (! reductionShown);
         return;
     }
 
+    instance.askedAboutGainReduction = true;
     const juce::Component::SafePointer<LuckyCompressorView> safe (this);
-    auto prompt = std::make_unique<lucky::RevealPrompt> (
-        lucky::theme::modeColour (owner.getMode()),
+    auto prompt = std::make_unique<lucky::Prompt> (
+        lucky::theme::modeColour (owner.getMode()), lucky::Prompt::revealGainReduction(),
         [safe] (bool show, bool dontAskAgain)
         {
             if (safe == nullptr)
@@ -771,18 +836,15 @@ void LuckyCompressorView::eyeClicked()
                 safe->settings->setBool (askBeforeReductionKey, false);
             if (show)
                 safe->setReductionShown (true);
-        },
-        [safe]
-        {
-            if (safe != nullptr)
-                safe->grabKeyboardFocus();
         });
     juce::CallOutBox::launchAsynchronously (std::move (prompt), getReductionButtonArea(), this);
 }
 
 LuckyCompressorEditor::LuckyCompressorEditor (LuckyCompressorProcessor& processorToEdit)
-    : ScaledEditor (processorToEdit, LuckyCompressorView::baseWidth, LuckyCompressorView::baseHeight), view (processorToEdit)
+    : ScaledEditor (processorToEdit, LuckyCompressorView::baseWidth, LuckyCompressorView::labHeight), view (processorToEdit)
 {
     view.addWindowSizeMenu = [this] (juce::PopupMenu& menu) { ScaledEditor::addWindowSizeMenu (menu); };
     setView (view);
+    setBaseHeight (view.getBaseHeight());
+    view.onBaseHeightChanged = [this] (int height) { setBaseHeight (height); };
 }

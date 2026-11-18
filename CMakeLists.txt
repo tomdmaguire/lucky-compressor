@@ -55,8 +55,10 @@ set(LUCKY_COMPRESSOR_CORE_SOURCES
 target_sources(LuckyCompressor PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
+    Source/ui/PillToggle.cpp
     Source/ui/LiveView.cpp
-    Source/ui/RevealPrompt.cpp
+    Source/ui/Prompt.cpp
+    Source/ui/ThresholdGlow.cpp
     Source/ui/HitView.cpp
     Source/ui/Tips.cpp
     ${LUCKY_COMPRESSOR_CORE_SOURCES}

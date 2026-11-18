@@ -1,5 +1,5 @@
 #include "PluginEditor.h"
-#include "ui/RevealPrompt.h"
+#include "ui/Prompt.h"
 #include "PluginProcessor.h"
 #include "TestSignals.h"
 #include <iostream>
@@ -30,12 +30,12 @@ void play (LuckyCompressorProcessor& processor, double seconds)
 }
 } // namespace
 
-/** Renders the editor to a PNG: LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|notips|gr|ask|fet-colour|opto-colour|vca-colour|vca-colour10|nolab|parallel|blend|fet-compare|new> <output.png> */
+/** Renders the editor to a PNG, in the Lab view except for `new` and scenes ending `-ear` (the default view): LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|ask|welcome|fet-colour|opto-colour|vca-colour|vca-colour20|parallel|blend|fet-compare|new|fet-ear> <output.png> */
 int main (int argc, char** argv)
 {
     if (argc < 3)
     {
-        std::cerr << "usage: LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|notips|gr|ask|fet-colour|opto-colour|vca-colour|vca-colour10|nolab|parallel|blend|fet-compare|new> <output.png>\n";
+        std::cerr << "usage: LuckyCompressorSnapshot <clean|fet|opto|vca|vca-auto|empty|ask|welcome|fet-colour|opto-colour|vca-colour|vca-colour20|parallel|blend|fet-compare|new|fet-ear> <output.png>\n";
         return 1;
     }
 
@@ -62,10 +62,10 @@ int main (int argc, char** argv)
         setParameter (*processor, LuckyCompressorProcessor::autoReleaseId, 1.0f);
     if (scene == "parallel")
         setParameter (*processor, LuckyCompressorProcessor::mixId, 50.0f);
-    if (scene == "fet-colour" || scene == "opto-colour")
+    if (scene.startsWith ("fet-colour") || scene == "opto-colour")
         setParameter (*processor, LuckyCompressorProcessor::colourId, 500.0f);
-    if (scene == "vca-colour10")
-        setParameter (*processor, LuckyCompressorProcessor::colourId, 1000.0f);
+    if (scene == "vca-colour20")
+        setParameter (*processor, LuckyCompressorProcessor::colourId, 2000.0f);
     if (scene == "blend")
         setParameter (*processor, LuckyCompressorProcessor::mixModeId, 1.0f);
 
@@ -74,25 +74,22 @@ int main (int argc, char** argv)
     if (scene.endsWith ("compare"))
         setParameter (*processor, LuckyCompressorProcessor::bypassId, 1.0f);
 
-    juce::SharedResourcePointer<lucky::Settings> settings;
-    const auto tipsBefore = settings->getBool ("showTips", true);
-    const auto reductionBefore = settings->getBool ("showGainReduction", false);
-    const auto labBefore = settings->getBool ("showLab", true);
-    settings->setBool ("showLab", scene != "nolab");
-    settings->setBool ("showTips", scene != "notips");
-    settings->setBool ("showGainReduction", scene == "gr");
+    processor->getInstanceView().labOpen = scene != "new" && scene != "ask" && ! scene.endsWith ("-ear");
 
     auto editor = std::make_unique<LuckyCompressorEditor> (*processor);
-    editor->setSize (LuckyCompressorView::baseWidth, LuckyCompressorView::baseHeight);
+    editor->setScale (1.0f);
     editor->getView().sync();
-    std::unique_ptr<lucky::RevealPrompt> prompt;
-    std::unique_ptr<juce::CallOutBox> callout;
     if (scene.contains ("-colour"))
         editor->getView().revealColour();
-    if (scene == "ask")
+    std::unique_ptr<lucky::Prompt> prompt;
+    std::unique_ptr<juce::CallOutBox> callout;
+    if (scene == "ask" || scene == "welcome")
     {
-        prompt = std::make_unique<lucky::RevealPrompt> (lucky::theme::modeColour (processor->getMode()), nullptr, nullptr);
-        callout = std::make_unique<juce::CallOutBox> (*prompt, editor->getView().getReductionButtonArea(), &editor->getView());
+        auto& view = editor->getView();
+        prompt = std::make_unique<lucky::Prompt> (lucky::theme::modeColour (processor->getMode()),
+                                                  scene == "ask" ? lucky::Prompt::revealGainReduction() : lucky::Prompt::lab(), nullptr);
+        const auto anchor = scene == "ask" ? view.getReductionButtonArea() : view.getLabButtonArea();
+        callout = std::make_unique<juce::CallOutBox> (*prompt, anchor, &view);
     }
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
     output.deleteFile();
@@ -102,9 +99,6 @@ int main (int argc, char** argv)
     prompt.reset();
     processor->editorBeingDeleted (editor.get());
     editor.reset();
-    settings->setBool ("showTips", tipsBefore);
-    settings->setBool ("showGainReduction", reductionBefore);
-    settings->setBool ("showLab", labBefore);
     std::cout << "wrote " << output.getFullPathName() << "\n";
     return 0;
 }

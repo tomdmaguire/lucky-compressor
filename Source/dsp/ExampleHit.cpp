@@ -19,7 +19,7 @@ struct Sound
     double rate = 0.0;
 };
 
-/** The Lab draws at 48 kHz while S plays at the host's rate, so at least two rates stay resampled. */
+/** The Lab draws at 48 kHz while PLAY plays at the host's rate, so at least two rates stay resampled. */
 constexpr size_t maxCachedRates = 4;
 
 /** Reads a mono PCM WAV (16 or 24 bit) from memory; empty if the format isn't one of those. */
@@ -151,7 +151,6 @@ HitTrace simulate (const DetectorSettings& settings, double window, double rate,
     trace.windowSeconds = window;
     trace.input.resize (static_cast<size_t> (shown));
     trace.output.resize (static_cast<size_t> (shown));
-    trace.wet.resize (static_cast<size_t> (shown));
     trace.reduction.resize (static_cast<size_t> (shown));
     trace.releaseSeconds = compressor.getReleaseSeconds();
 
@@ -168,7 +167,6 @@ HitTrace simulate (const DetectorSettings& settings, double window, double rate,
         const auto j = static_cast<size_t> (i - start);
         trace.input[j] = x;
         trace.output[j] = blend.dry * x + blend.wet * wet;
-        trace.wet[j] = wet;
         trace.reduction[j] = reduction;
         deepest = std::max (deepest, reduction);
         if (! releaseCaptured && deepest > 0.5f && reduction < deepest * 0.9f)
@@ -183,35 +181,31 @@ HitTrace simulate (const DetectorSettings& settings, double window, double rate,
     return trace;
 }
 
-HitRender renderHit (const DetectorSettings& settings, double rate, bool match, Blend blend, const ColourSettings& colour)
+HitRender renderHit (const DetectorSettings& settings, double rate, Blend blend, const ColourSettings& colour)
 {
     auto trace = simulate (settings, hitSpacingSeconds, rate, blend, colour);
     HitRender render { std::move (trace.input), std::move (trace.output) };
 
-    if (match)
+    const auto energy = [] (const std::vector<float>& x)
     {
-        const auto energy = [] (const std::vector<float>& x)
-        {
-            auto sum = 0.0;
-            for (const auto s : x)
-                sum += static_cast<double> (s) * s;
-            return sum;
-        };
-        const auto rawEnergy = energy (render.raw), wetEnergy = energy (trace.wet);
-        const auto wetGain = wetEnergy > 0.0 ? static_cast<float> (std::sqrt (rawEnergy / wetEnergy)) : 1.0f;
-        for (size_t i = 0; i < render.compressed.size(); ++i)
-            render.compressed[i] = blend.dry * render.raw[i] + blend.wet * wetGain * trace.wet[i];
-        if (const auto mixedEnergy = energy (render.compressed); mixedEnergy > 0.0)
-            for (auto& s : render.compressed)
-                s *= static_cast<float> (std::sqrt (rawEnergy / mixedEnergy));
-    }
+        auto sum = 0.0;
+        for (const auto s : x)
+            sum += static_cast<double> (s) * s;
+        return sum;
+    };
+    const auto rawEnergy = energy (render.raw), compressedEnergy = energy (render.compressed);
+    if (rawEnergy > 0.0 && compressedEnergy > 0.0)
+        for (auto& s : render.raw)
+            s *= static_cast<float> (std::sqrt (compressedEnergy / rawEnergy));
 
     auto peak = 0.0f;
-    for (const auto s : render.compressed)
-        peak = std::max (peak, std::abs (s));
+    for (const auto* side : { &render.raw, &render.compressed })
+        for (const auto s : *side)
+            peak = std::max (peak, std::abs (s));
     if (peak > hitCeiling)
-        for (auto& s : render.compressed)
-            s *= hitCeiling / peak;
+        for (auto* side : { &render.raw, &render.compressed })
+            for (auto& s : *side)
+                s *= hitCeiling / peak;
     return render;
 }
 

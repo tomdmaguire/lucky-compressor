@@ -23,14 +23,20 @@ void setParameter (LuckyCompressorProcessor& processor, const juce::String& id, 
     parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
 }
 
-/** Level match's whole gain at Mix 100%: the compressed signal's own make-up times the final trim. */
-float totalGain (const LuckyCompressorProcessor& processor)
+/** The gain Compare plays the input at. */
+float compareGain (const LuckyCompressorProcessor& processor)
 {
-    return processor.getEngine().getWetMakeupTarget() * processor.getEngine().getMakeupTarget();
+    return processor.getEngine().getUncompressedTarget();
 }
 
-/** The drum loop 12 dB down, peaking near -13 dBFS: level match has room to match it in full. The loop itself
-    peaks at -1 dBFS, so heavy settings run into the peak ceiling. */
+/** K-weighted loudness of the last two seconds, in dB. */
+double loudnessDb (const juce::AudioBuffer<float>& b)
+{
+    return lucky::test::loudnessDb (b, rate);
+}
+
+/** The drum loop 12 dB down, peaking near -13 dBFS: room for make-up to turn it up. The loop itself peaks at
+    -1 dBFS. */
 juce::AudioBuffer<float> quietLoop()
 {
     auto loop = lucky::test::drumLoop (rate);
@@ -81,6 +87,7 @@ public:
             expectWithinAbsoluteError (p->getControls().thresholdDb, lucky::modes::defaults (Mode::fet).thresholdDb, 0.01f);
             expectWithinAbsoluteError (p->getControls().attackMs, lucky::modes::defaults (Mode::fet).attackMs, 0.001f);
 
+            p->setLabColour (true);
             setParameter (*p, LuckyCompressorProcessor::thresholdId, -12.0f);
             setParameter (*p, LuckyCompressorProcessor::colourId, 400.0f);
             p->switchMode (Mode::opto);
@@ -99,97 +106,127 @@ public:
             setParameter (*p, LuckyCompressorProcessor::thresholdId, -40.0f);
             p->switchMode (Mode::opto);
             setParameter (*p, LuckyCompressorProcessor::colourId, 300.0f);
+            setParameter (*p, LuckyCompressorProcessor::makeupId, 5.0f);
             p->switchMode (Mode::vca);
             setParameter (*p, LuckyCompressorProcessor::autoReleaseId, 1.0f);
-            setParameter (*p, LuckyCompressorProcessor::matchId, 0.0f);
+            setParameter (*p, LuckyCompressorProcessor::makeupId, -3.0f);
             juce::MemoryBlock state;
             p->getStateInformation (state);
 
             auto q = makeProcessor();
+            q->setLabColour (true);
             q->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
             expect (q->getMode() == Mode::vca);
             expect (q->getControls().autoRelease);
-            expect (q->getParameters().getRawParameterValue (LuckyCompressorProcessor::matchId)->load() < 0.5f);
+            expectWithinAbsoluteError (q->getParameters().getRawParameterValue (LuckyCompressorProcessor::makeupId)->load(), -3.0f, 0.01f);
             q->switchMode (Mode::opto);
+            expectWithinAbsoluteError (q->getParameters().getRawParameterValue (LuckyCompressorProcessor::makeupId)->load(), 5.0f, 0.01f);
             expectWithinAbsoluteError (q->getColour().amount, 3.0f, 0.01f);
             q->switchMode (Mode::clean);
             expectWithinAbsoluteError (q->getControls().thresholdDb, -40.0f, 0.01f);
+            expectWithinAbsoluteError (q->getParameters().getRawParameterValue (LuckyCompressorProcessor::makeupId)->load(), 0.0f, 0.01f);
         }
 
-        beginTest ("Level match answers a settings change straight away");
+        beginTest ("Outside the Lab, Colour is the hardware's own 1x; the Lab's steps apply only while it is open");
         {
-            auto p = makeProcessor();
-            setParameter (*p, LuckyCompressorProcessor::thresholdId, -24.0f);
-            run (*p, quietLoop());
-            p->updateLevelMatch();
-            const auto before = totalGain (*p);
-            setParameter (*p, LuckyCompressorProcessor::thresholdId, -40.0f);
-            p->updateLevelMatch();
-            const auto after = totalGain (*p);
-            expect (before > 1.0f);
-            expect (after > before * 1.2f, juce::String (before) + " -> " + juce::String (after));
-        }
-
-        beginTest ("A reopened session starts at its saved level-match gain, with no dip");
-        {
-            auto p = makeProcessor();
-            setParameter (*p, LuckyCompressorProcessor::thresholdId, -24.0f);
-            run (*p, quietLoop());
-            p->updateLevelMatch();
-            const auto matched = totalGain (*p);
-            expect (matched > 1.2f, "the loop needs make-up: " + juce::String (matched));
-            juce::MemoryBlock state;
-            p->getStateInformation (state);
-
-            auto q = makeProcessor();
-            q->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
-            expectWithinAbsoluteError (totalGain (*q), matched, 1.0e-3f);
-            expectWithinAbsoluteError (q->getEngine().getUncompressedTarget(), p->getEngine().getUncompressedTarget(), 1.0e-3f);
-            juce::AudioBuffer<float> firstBlock (2, blockSize);
-            firstBlock.clear();
-            run (*q, firstBlock);
-            expectWithinAbsoluteError (q->getEngine().getMakeupDb(), juce::Decibels::gainToDecibels (q->getEngine().getMakeupTarget()), 0.01f);
-        }
-
-        beginTest ("The saved gain holds while the history refills, then updates once");
-        {
-            auto p = makeProcessor();
-            setParameter (*p, LuckyCompressorProcessor::thresholdId, -24.0f);
-            const auto loop = quietLoop();
-            run (*p, loop);
-            p->updateLevelMatch();
-            const auto matched = totalGain (*p);
-
-            p->prepareToPlay (rate, blockSize);
-            expectWithinAbsoluteError (totalGain (*p), matched, 1.0e-6f);
-
-            juce::AudioBuffer<float> start (2, static_cast<int> (rate * 0.5));
+            const auto loop = lucky::test::drumLoop (rate);
+            const auto render = [&loop] (float colour, bool audible)
+            {
+                auto p = makeProcessor();
+                p->switchMode (Mode::fet);
+                setParameter (*p, LuckyCompressorProcessor::colourId, colour);
+                p->setLabColour (audible);
+                p->prepareToPlay (rate, blockSize);
+                return run (*p, loop);
+            };
+            const auto off = render (100.0f, true), hidden = render (500.0f, false), shown = render (500.0f, true);
+            auto same = true, differs = false;
             for (int ch = 0; ch < 2; ++ch)
-                start.copyFrom (ch, 0, loop, ch, 0, start.getNumSamples());
-            run (*p, start);
-            p->updateLevelMatch();
-            expectWithinAbsoluteError (totalGain (*p), matched, 1.0e-6f);
-
-            run (*p, loop);
-            p->updateLevelMatch();
-            expectWithinAbsoluteError (juce::Decibels::gainToDecibels (totalGain (*p)),
-                                       juce::Decibels::gainToDecibels (matched), 0.5f);
+                for (int i = 0; i < loop.getNumSamples(); ++i)
+                {
+                    same = same && juce::exactlyEqual (off.getSample (ch, i), hidden.getSample (ch, i));
+                    differs = differs || std::abs (off.getSample (ch, i) - shown.getSample (ch, i)) > 1.0e-4f;
+                }
+            expect (same, "outside the Lab, Colour is 1x whatever the step");
+            expect (differs, "in the Lab, the step changes the sound");
         }
 
-        beginTest ("A changed setting is matched at once, even while a saved gain is held");
+        beginTest ("Compare's match answers a settings change straight away");
         {
             auto p = makeProcessor();
             setParameter (*p, LuckyCompressorProcessor::thresholdId, -24.0f);
             run (*p, quietLoop());
-            p->updateLevelMatch();
-            const auto before = totalGain (*p);
-            p->prepareToPlay (rate, blockSize);
-            juce::AudioBuffer<float> start (quietLoop());
-            start.setSize (2, static_cast<int> (rate * 0.5), true);
-            run (*p, start);
+            p->updateCompareMatch();
+            const auto before = compareGain (*p);
             setParameter (*p, LuckyCompressorProcessor::thresholdId, -40.0f);
-            p->updateLevelMatch();
-            expect (totalGain (*p) > before * 1.2f);
+            p->updateCompareMatch();
+            const auto after = compareGain (*p);
+            expect (before < 1.0f);
+            expect (after < before * 0.8f, juce::String (before) + " -> " + juce::String (after));
+        }
+
+        beginTest ("Comparing plays your audio at the compressed sound's loudness, make-up and Mix included");
+        {
+            const auto loop = quietLoop();
+            for (const auto [makeupDb, mix] : { std::pair { 0.0f, 100.0f }, std::pair { 6.0f, 100.0f }, std::pair { 9.0f, 50.0f } })
+            {
+                auto p = makeProcessor();
+                setParameter (*p, LuckyCompressorProcessor::thresholdId, -40.0f);
+                setParameter (*p, LuckyCompressorProcessor::makeupId, makeupDb);
+                setParameter (*p, LuckyCompressorProcessor::mixId, mix);
+                run (*p, loop);
+                const auto compressed = run (*p, loop);
+                p->updateCompareMatch();
+                setParameter (*p, LuckyCompressorProcessor::bypassId, 1.0f);
+                run (*p, loop);
+                const auto compared = run (*p, loop);
+                logMessage ("make-up " + juce::String (makeupDb) + " dB, Mix " + juce::String (mix) + "%: compressed "
+                            + juce::String (loudnessDb (compressed), 2) + ", compared " + juce::String (loudnessDb (compared), 2));
+                expectWithinAbsoluteError (loudnessDb (compared), loudnessDb (compressed), 0.5);
+            }
+        }
+
+        beginTest ("Make-up follows into Compare's match");
+        {
+            auto p = makeProcessor();
+            setParameter (*p, LuckyCompressorProcessor::thresholdId, -30.0f);
+            run (*p, quietLoop());
+            p->updateCompareMatch();
+            const auto before = compareGain (*p);
+            setParameter (*p, LuckyCompressorProcessor::makeupId, 6.0f);
+            p->updateCompareMatch();
+            expectWithinAbsoluteError (compareGain (*p) / before, juce::Decibels::decibelsToGain (6.0f), 0.01f);
+        }
+
+        beginTest ("Comparing never turns your audio up past -1 dBFS");
+        {
+            auto p = makeProcessor();
+            setParameter (*p, LuckyCompressorProcessor::thresholdId, 0.0f);
+            setParameter (*p, LuckyCompressorProcessor::makeupId, 12.0f);
+            const auto loop = lucky::test::drumLoop (rate);
+            run (*p, loop);
+            p->updateCompareMatch();
+            setParameter (*p, LuckyCompressorProcessor::bypassId, 1.0f);
+            run (*p, loop);
+            const auto out = run (*p, loop);
+            const auto peakDb = juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples()));
+            expect (peakDb <= lucky::LevelMatcher::peakCeilingDb + 0.05f, juce::String (peakDb, 2) + " dBFS");
+        }
+
+        beginTest ("Before any prediction, comparing plays your audio untouched");
+        {
+            auto p = makeProcessor();
+            setParameter (*p, LuckyCompressorProcessor::bypassId, 1.0f);
+            const auto loop = quietLoop();
+            juce::AudioBuffer<float> fade (2, blockSize);
+            fade.clear();
+            run (*p, fade);
+            const auto out = run (*p, loop);
+            auto identical = true;
+            for (int ch = 0; ch < 2; ++ch)
+                for (int i = 0; i < loop.getNumSamples(); ++i)
+                    identical = identical && juce::exactlyEqual (out.getSample (ch, i), loop.getSample (ch, i));
+            expect (identical);
         }
 
         beginTest ("The test snare sounds different when comparing (Clean, threshold -44 dB)");
@@ -218,22 +255,7 @@ public:
                     "compression changes the balance of crack and tail");
         }
 
-        beginTest ("Level match doesn't predict while it's off");
-        {
-            auto p = makeProcessor();
-            p->setNonRealtime (true);
-            setParameter (*p, LuckyCompressorProcessor::matchId, 0.0f);
-            setParameter (*p, LuckyCompressorProcessor::thresholdId, -30.0f);
-            run (*p, quietLoop());
-            expectEquals (totalGain (*p), 1.0f);
-            setParameter (*p, LuckyCompressorProcessor::matchId, 1.0f);
-            juce::AudioBuffer<float> moment (quietLoop());
-            moment.setSize (2, static_cast<int> (rate * 0.1), true);
-            run (*p, moment);
-            expect (totalGain (*p) > 1.5f, "matches once turned back on: " + juce::String (totalGain (*p)));
-        }
-
-        beginTest ("Offline, level match predicts at most every 50 ms of audio while a setting moves");
+        beginTest ("Offline, Compare's match is predicted at most every 50 ms of audio while a setting moves");
         {
             auto p = makeProcessor();
             p->setNonRealtime (true);
@@ -243,7 +265,7 @@ public:
             constexpr int smallBlock = 64;
             juce::MidiBuffer midi;
             auto changes = 0;
-            auto last = totalGain (*p);
+            auto last = compareGain (*p);
             const auto seconds = 1.0;
             for (int start = 0, i = 0; start + smallBlock <= static_cast<int> (seconds * rate); start += smallBlock, ++i)
             {
@@ -252,10 +274,10 @@ public:
                 for (int ch = 0; ch < 2; ++ch)
                     block.copyFrom (ch, 0, loop, ch, start, smallBlock);
                 p->processBlock (block, midi);
-                if (! juce::approximatelyEqual (totalGain (*p), last))
+                if (! juce::approximatelyEqual (compareGain (*p), last))
                 {
                     ++changes;
-                    last = totalGain (*p);
+                    last = compareGain (*p);
                 }
             }
             logMessage ("predictions in 1 s of audio: " + juce::String (changes));
@@ -266,14 +288,12 @@ public:
         {
             auto p = makeProcessor();
             run (*p, lucky::test::drumLoop (rate));
-            p->updateLevelMatch();
             juce::MemoryBlock state;
             p->getStateInformation (state);
 
             auto q = makeProcessor();
             q->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
             q->prepareToPlay (rate, blockSize);
-            setParameter (*q, LuckyCompressorProcessor::matchId, 0.0f);
             const auto loop = lucky::test::drumLoop (rate);
             const auto n = loop.getNumSamples();
             setParameter (*q, LuckyCompressorProcessor::thresholdId, 0.0f);
@@ -284,93 +304,10 @@ public:
             expect (heavy < gentle * 0.25, "a lower threshold compresses harder after a reload");
         }
 
-        beginTest ("With level match, Mix sounds even: 50% sits between dry and fully compressed");
-        {
-            const auto loop = lucky::test::drumLoop (rate, 2);
-            const auto crestAt = [&loop] (float mixPercent)
-            {
-                auto p = makeProcessor();
-                setParameter (*p, LuckyCompressorProcessor::thresholdId, -44.0f);
-                setParameter (*p, LuckyCompressorProcessor::mixId, mixPercent);
-                run (*p, loop);
-                p->updateLevelMatch();
-                juce::AudioBuffer<float> settle (2, static_cast<int> (rate * 0.2));
-                settle.clear();
-                run (*p, settle);
-                const auto out = run (*p, loop);
-                const auto n = out.getNumSamples();
-                return juce::Decibels::gainToDecibels (out.getMagnitude (0, 0, n) / out.getRMSLevel (0, 0, n));
-            };
-            const auto dry = crestAt (0.0f), half = crestAt (50.0f), full = crestAt (100.0f);
-            logMessage ("crest factor: dry " + juce::String (dry, 1) + " dB, 50% " + juce::String (half, 1) + " dB, 100% "
-                        + juce::String (full, 1) + " dB");
-            const auto position = (dry - half) / (dry - full);
-            expect (position > 0.3f && position < 0.85f, "50% is " + juce::String (position * 100.0f, 0) + "% of the way to fully compressed");
-        }
-
-        beginTest ("Level match never pushes a peak over -1 dBFS, even on the first hit after a silence");
-        {
-            const auto loop = lucky::test::drumLoop (rate, 2);
-            juce::AudioBuffer<float> silence (2, static_cast<int> (rate * 4.0));
-            silence.clear();
-            for (const auto mode : { Mode::clean, Mode::fet, Mode::opto, Mode::vca })
-            {
-                auto p = makeProcessor();
-                p->switchMode (mode);
-                setParameter (*p, LuckyCompressorProcessor::thresholdId, -40.0f);
-                run (*p, loop);
-                p->updateLevelMatch();
-                run (*p, silence);
-                const auto heard = static_cast<int> (lucky::LevelMatcher::historySeconds * rate);
-                juce::AudioBuffer<float> again (2, heard);
-                for (int ch = 0; ch < 2; ++ch)
-                    again.copyFrom (ch, 0, loop, ch, loop.getNumSamples() - heard, heard);
-                const auto out = run (*p, again);
-                const auto peakDb = juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples()));
-                logMessage (juce::String (lucky::modes::name (mode)) + ": loudest peak " + juce::String (peakDb, 2) + " dBFS");
-                expect (peakDb < lucky::LevelMatcher::peakCeilingDb + 0.5f, juce::String (peakDb, 2) + " dBFS");
-            }
-        }
-
-        beginTest ("When peaks hold the match down, the uncompressed side is turned down by as much");
-        {
-            auto p = makeProcessor();
-            setParameter (*p, LuckyCompressorProcessor::thresholdId, -40.0f);
-            run (*p, lucky::test::drumLoop (rate));
-            p->updateLevelMatch();
-            const auto& engine = p->getEngine();
-            const auto full = engine.getMatcher().predict (p->getDetectorSettings()).value_or (0.0f);
-            const auto held = engine.getWetMakeupTarget() * engine.getMakeupTarget();
-            logMessage ("loudness match " + juce::String (juce::Decibels::gainToDecibels (full), 1) + " dB, held to "
-                        + juce::String (juce::Decibels::gainToDecibels (held), 1) + " dB, uncompressed at "
-                        + juce::String (juce::Decibels::gainToDecibels (engine.getUncompressedTarget()), 1) + " dB");
-            expect (held < full * 0.9f, "a hot loop at -40 dB can't be matched under the ceiling");
-            expectWithinAbsoluteError (engine.getUncompressedTarget(), held / full, 0.02f);
-        }
-
-        beginTest ("Comparing plays the input untouched when level match isn't held down by peaks");
-        {
-            auto p = makeProcessor();
-            const auto loop = quietLoop();
-            run (*p, loop);
-            p->updateLevelMatch();
-            expect (juce::exactlyEqual (p->getEngine().getUncompressedTarget(), 1.0f));
-            setParameter (*p, LuckyCompressorProcessor::bypassId, 1.0f);
-            juce::AudioBuffer<float> first (loop);
-            run (*p, first);
-            const auto out = run (*p, loop);
-            auto identical = true;
-            for (int ch = 0; ch < 2; ++ch)
-                for (int i = 0; i < loop.getNumSamples(); ++i)
-                    identical = identical && juce::exactlyEqual (out.getSample (ch, i), loop.getSample (ch, i));
-            expect (identical);
-        }
-
-        beginTest ("Compresses: without level match the loop comes out quieter");
+        beginTest ("Compresses: without make-up the loop comes out quieter");
         {
             auto p = makeProcessor();
             setParameter (*p, LuckyCompressorProcessor::thresholdId, -24.0f);
-            setParameter (*p, LuckyCompressorProcessor::matchId, 0.0f);
             const auto loop = lucky::test::drumLoop (rate);
             const auto out = run (*p, loop);
             const auto n = loop.getNumSamples();
@@ -378,36 +315,40 @@ public:
             expect (p->getEngine().getMeterPosition() > 0);
         }
 
-        beginTest ("A damaged session can't set an extreme or broken level-match gain");
+        beginTest ("Each instance's Lab state and the prompts it has shown round-trip with the session");
+        {
+            auto p = makeProcessor();
+            p->getInstanceView().labOpen = true;
+            p->getInstanceView().explainedLab = true;
+            juce::MemoryBlock state;
+            p->getStateInformation (state);
+
+            auto q = makeProcessor();
+            q->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+            expect (q->getInstanceView().labOpen.load());
+            expect (q->getInstanceView().explainedLab.load());
+            expect (! q->getInstanceView().askedAboutGainReduction.load());
+            expect (! makeProcessor()->getInstanceView().labOpen.load(), "a new instance starts with the Lab closed");
+        }
+
+        beginTest ("A session saved with level match loads cleanly and doesn't keep its old gains");
         {
             auto p = makeProcessor();
             juce::MemoryBlock state;
             p->getStateInformation (state);
-            const auto withGains = [&state] (const juce::var& gainDb)
-            {
-                auto tree = juce::ValueTree::fromXml (*juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize())));
-                tree.setProperty ("matchGainDb", gainDb, nullptr);
-                tree.setProperty ("wetMatchGainDb", gainDb, nullptr);
-                tree.setProperty ("uncompressedMatchGainDb", gainDb, nullptr);
-                juce::MemoryBlock damaged;
-                juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), damaged);
-                return damaged;
-            };
+            auto tree = juce::ValueTree::fromXml (*juce::AudioProcessor::getXmlFromBinary (state.getData(), static_cast<int> (state.getSize())));
+            for (const auto* name : { "matchGainDb", "wetMatchGainDb", "uncompressedMatchGainDb" })
+                tree.setProperty (name, 200.0, nullptr);
+            juce::MemoryBlock old;
+            juce::AudioProcessor::copyXmlToBinary (*tree.createXml(), old);
 
-            const auto loud = withGains (200.0);
             auto q = makeProcessor();
-            q->setStateInformation (loud.getData(), static_cast<int> (loud.getSize()));
-            const auto maxGain = juce::Decibels::decibelsToGain (lucky::LevelMatcher::maxGainDb);
-            expect (q->getEngine().getMakeupTarget() <= maxGain * 1.001f);
-            expect (q->getEngine().getWetMakeupTarget() <= maxGain * 1.001f);
-            expect (q->getEngine().getUncompressedTarget() <= maxGain * 1.001f);
-
-            const auto broken = withGains (std::numeric_limits<double>::quiet_NaN());
-            auto r = makeProcessor();
-            r->setStateInformation (broken.getData(), static_cast<int> (broken.getSize()));
-            expect (std::isfinite (r->getEngine().getMakeupTarget()));
-            expect (std::isfinite (r->getEngine().getWetMakeupTarget()));
-            expect (std::isfinite (r->getEngine().getUncompressedTarget()));
+            q->setStateInformation (old.getData(), static_cast<int> (old.getSize()));
+            expectEquals (compareGain (*q), 1.0f);
+            juce::MemoryBlock resaved;
+            q->getStateInformation (resaved);
+            const auto again = juce::AudioProcessor::getXmlFromBinary (resaved.getData(), static_cast<int> (resaved.getSize()));
+            expect (again != nullptr && ! again->hasAttribute ("matchGainDb") && ! again->hasAttribute ("wetMatchGainDb"));
         }
     }
 };

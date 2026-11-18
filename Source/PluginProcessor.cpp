@@ -5,23 +5,11 @@ namespace
 {
 const juce::Identifier memoryType { "ModeMemory" };
 const juce::Identifier modeProperty { "mode" };
-/** The level-match gain (dB) for the saved settings, so a reopened session starts at the right level. */
-const juce::Identifier matchGainProperty { "matchGainDb" };
-/** The compressed signal's own level-match gain (dB), applied before Mix or Blend. */
-const juce::Identifier wetMatchGainProperty { "wetMatchGainDb" };
-/** The uncompressed signal's gain (dB) while comparing, below 0 when peaks held the make-up down. */
-const juce::Identifier uncompressedMatchGainProperty { "uncompressedMatchGainDb" };
-
-/** A saved level-match gain in dB, or nothing if it's missing or not a finite number; limited to what the matcher can set. */
-std::optional<float> readMatchGainDb (const juce::var& saved)
-{
-    if (saved.isVoid())
-        return std::nullopt;
-    const auto db = static_cast<float> (saved);
-    if (! std::isfinite (db))
-        return std::nullopt;
-    return std::clamp (db, lucky::LevelMatcher::minGainDb, lucky::LevelMatcher::maxGainDb);
-}
+/** Level-match gains sessions saved before level match was replaced by Compare's match; dropped on load. */
+const std::array<juce::Identifier, 3> retiredMatchProperties { "matchGainDb", "wetMatchGainDb", "uncompressedMatchGainDb" };
+const juce::Identifier labOpenProperty { "labOpen" };
+const juce::Identifier askedAboutGainReductionProperty { "askedAboutGainReduction" };
+const juce::Identifier explainedLabProperty { "explainedLab" };
 
 /** A log-scaled range, so a knob spends as much travel on 0.1-1 ms as on 10-100 ms. */
 juce::NormalisableRange<float> logRange (float start, float end)
@@ -47,11 +35,11 @@ LuckyCompressorProcessor::LuckyCompressorProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      juce::Thread ("Lucky Compressor level match"),
+      juce::Thread ("Lucky Compressor compare match"),
       parameters (*this, nullptr, "LuckyComp" /* Lucky Comp's state type, so sessions saved before the rename still load */, createLayout())
 {
     for (int m = 0; m < lucky::numModes; ++m)
-        memory[static_cast<size_t> (m)] = lucky::modes::defaults (static_cast<lucky::Mode> (m));
+        memory[static_cast<size_t> (m)].controls = lucky::modes::defaults (static_cast<lucky::Mode> (m));
 
     modeParameter = parameters.getRawParameterValue (modeId);
     thresholdParameter = parameters.getRawParameterValue (thresholdId);
@@ -60,11 +48,11 @@ LuckyCompressorProcessor::LuckyCompressorProcessor()
     releaseParameter = parameters.getRawParameterValue (releaseId);
     autoReleaseParameter = parameters.getRawParameterValue (autoReleaseId);
     bypassParameter = parameters.getRawParameterValue (bypassId);
-    matchParameter = parameters.getRawParameterValue (matchId);
     mixParameter = parameters.getRawParameterValue (mixId);
     mixModeParameter = parameters.getRawParameterValue (mixModeId);
     blendParameter = parameters.getRawParameterValue (blendId);
     colourParameter = parameters.getRawParameterValue (colourId);
+    makeupParameter = parameters.getRawParameterValue (makeupId);
     startThread (juce::Thread::Priority::low);
 }
 
@@ -79,39 +67,35 @@ void LuckyCompressorProcessor::run()
     while (! threadShouldExit())
     {
         const auto now = juce::Time::getMillisecondCounterHiRes();
-        if (backgroundMatching.load() && ! isNonRealtime() && isMatching() && now - lastPredictionMs >= matchIntervalSeconds * 1000.0 && updateLevelMatch())
+        if (backgroundMatching.load() && ! isNonRealtime() && now - lastPredictionMs >= matchIntervalSeconds * 1000.0 && updateCompareMatch())
             lastPredictionMs = now;
         wait (15);
     }
 }
 
-bool LuckyCompressorProcessor::updateLevelMatch()
+bool LuckyCompressorProcessor::updateCompareMatch()
 {
     const juce::SpinLock::ScopedTryLockType lock (matchLock);
     if (! lock.isLocked())
         return false;
 
     const auto settings = getDetectorSettings();
-    const auto blend = getBlend();
+    const auto blend = getHeardBlend();
     const auto& matcher = engine.getMatcher();
     const auto sound = matcher.getSoundRecorded();
     const auto full = sound >= matcher.getHistoryLength();
-    const auto refresh = rememberedMatch ? full
-                                         : ! full && sound - matchedSound >= static_cast<long long> (matchRefreshSeconds * matcher.getSampleRate());
+    const auto refresh = ! full && sound - matchedSound >= static_cast<long long> (matchRefreshSeconds * matcher.getSampleRate());
     if (matchedSettings == settings && matchedBlend == blend && ! refresh)
         return false;
 
-    const auto makeup = matcher.predictMakeup (settings, blend);
-    if (! makeup)
+    const auto gain = matcher.predictCompare (settings, blend);
+    if (! gain)
         return false;
 
-    engine.setWetMakeupTarget (makeup->wet);
-    engine.setMakeupTarget (makeup->trim);
-    engine.setUncompressedTarget (makeup->uncompressed);
+    engine.setUncompressedTarget (*gain);
     matchedSettings = settings;
     matchedBlend = blend;
     matchedSound = sound;
-    rememberedMatch = false;
     return true;
 }
 
@@ -135,7 +119,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout LuckyCompressorProcessor::cr
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { releaseId, 1 }, "Release", logRange (minReleaseMs, maxReleaseMs), defaults.releaseMs, ms));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { autoReleaseId, 1 }, "Auto release", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { bypassId, 1 }, "Compare with uncompressed", false));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { matchId, 1 }, "Level match", true));
     layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { mixId, 1 }, "Mix", juce::NormalisableRange<float> (0.0f, 100.0f), 100.0f,
                                                              juce::AudioParameterFloatAttributes().withLabel ("%").withStringFromValueFunction (
                                                                  [] (float v, int) { return juce::String (juce::roundToInt (v)) + "%"; })));
@@ -150,6 +133,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout LuckyCompressorProcessor::cr
                                                              juce::NormalisableRange<float> (blendSilentDb, 6.0f, 0.1f, 2.5f), -12.0f,
                                                              juce::AudioParameterFloatAttributes().withLabel ("dB").withStringFromValueFunction (
                                                                  [] (float v, int) { return v <= blendSilentDb ? juce::String ("-inf dB") : juce::String (v, 1) + " dB"; })));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { makeupId, 1 }, "Make-up",
+                                                             juce::NormalisableRange<float> (minMakeupDb, maxMakeupDb, 0.1f), 0.0f, dB));
     return layout;
 }
 
@@ -159,10 +144,10 @@ void LuckyCompressorProcessor::prepareToPlay (double sampleRate, int)
     engine.setSettings (getDetectorSettings());
     engine.setBlend (getBlend());
     engine.setColour (getColour());
+    engine.setMakeup (getMakeupGain());
     engine.prepare (sampleRate);
     samplesSinceMatch = static_cast<int> (matchIntervalSeconds * sampleRate);
     matchedSound = 0;
-    rememberedMatch = matchedSettings.has_value();
 }
 
 bool LuckyCompressorProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -192,15 +177,15 @@ void LuckyCompressorProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
     engine.setSettings (getDetectorSettings());
     engine.setBypass (bypassParameter->load() > 0.5f);
-    engine.setMatch (matchParameter->load() > 0.5f);
     engine.setBlend (getBlend());
+    engine.setMakeup (getMakeupGain());
     engine.setColour (getColour());
     engine.process (buffer);
 
-    if (isNonRealtime() && isMatching())
+    if (isNonRealtime())
     {
         samplesSinceMatch = std::min (samplesSinceMatch + buffer.getNumSamples(), std::numeric_limits<int>::max() / 2);
-        if (samplesSinceMatch >= static_cast<int> (matchIntervalSeconds * getSampleRate()) && updateLevelMatch())
+        if (samplesSinceMatch >= static_cast<int> (matchIntervalSeconds * getSampleRate()) && updateCompareMatch())
             samplesSinceMatch = 0;
     }
 }
@@ -221,23 +206,34 @@ void LuckyCompressorProcessor::setControls (const lucky::Controls& controls)
     set (autoReleaseId, controls.autoRelease ? 1.0f : 0.0f);
 }
 
+LuckyCompressorProcessor::ModeMemory LuckyCompressorProcessor::currentModeMemory() const noexcept
+{
+    return { lucky::modes::constrain (getMode(), getControls()), colourParameter->load(), makeupParameter->load() };
+}
+
 void LuckyCompressorProcessor::switchMode (lucky::Mode mode)
 {
     const auto current = getMode();
     if (mode == current)
         return;
 
-    memory[static_cast<size_t> (current)] = lucky::modes::constrain (current, getControls());
-    colourMemory[static_cast<size_t> (current)] = colourParameter->load();
-    auto* parameter = parameters.getParameter (modeId);
-    parameter->beginChangeGesture();
-    parameter->setValueNotifyingHost (parameter->convertTo0to1 (static_cast<float> (mode)));
-    parameter->endChangeGesture();
-    setControls (memory[static_cast<size_t> (mode)]);
-    auto* colour = parameters.getParameter (colourId);
-    colour->beginChangeGesture();
-    colour->setValueNotifyingHost (colour->convertTo0to1 (colourMemory[static_cast<size_t> (mode)]));
-    colour->endChangeGesture();
+    ModeMemory next;
+    {
+        const juce::SpinLock::ScopedLockType lock (memoryLock);
+        memory[static_cast<size_t> (current)] = currentModeMemory();
+        next = memory[static_cast<size_t> (mode)];
+    }
+    const auto set = [this] (const juce::String& id, float value)
+    {
+        auto* parameter = parameters.getParameter (id);
+        parameter->beginChangeGesture();
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+        parameter->endChangeGesture();
+    };
+    set (modeId, static_cast<float> (mode));
+    setControls (next.controls);
+    set (colourId, next.colour);
+    set (makeupId, next.makeup);
 }
 
 void LuckyCompressorProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -245,11 +241,15 @@ void LuckyCompressorProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = parameters.copyState();
     state.removeChild (state.getChildWithName (memoryType), nullptr);
 
-    memory[static_cast<size_t> (getMode())] = lucky::modes::constrain (getMode(), getControls());
-    colourMemory[static_cast<size_t> (getMode())] = colourParameter->load();
+    std::array<ModeMemory, lucky::numModes> saved;
+    {
+        const juce::SpinLock::ScopedLockType lock (memoryLock);
+        memory[static_cast<size_t> (getMode())] = currentModeMemory();
+        saved = memory;
+    }
     for (int m = 0; m < lucky::numModes; ++m)
     {
-        const auto& c = memory[static_cast<size_t> (m)];
+        const auto& c = saved[static_cast<size_t> (m)].controls;
         juce::ValueTree entry (memoryType);
         entry.setProperty (modeProperty, m, nullptr);
         entry.setProperty (thresholdId, c.thresholdDb, nullptr);
@@ -257,21 +257,13 @@ void LuckyCompressorProcessor::getStateInformation (juce::MemoryBlock& destData)
         entry.setProperty (attackId, c.attackMs, nullptr);
         entry.setProperty (releaseId, c.releaseMs, nullptr);
         entry.setProperty (autoReleaseId, c.autoRelease, nullptr);
-        entry.setProperty (colourId, colourMemory[static_cast<size_t> (m)], nullptr);
+        entry.setProperty (colourId, saved[static_cast<size_t> (m)].colour, nullptr);
+        entry.setProperty (makeupId, saved[static_cast<size_t> (m)].makeup, nullptr);
         state.appendChild (entry, nullptr);
     }
-
-    state.removeProperty (matchGainProperty, nullptr);
-    state.removeProperty (wetMatchGainProperty, nullptr);
-    {
-        const juce::SpinLock::ScopedLockType lock (matchLock);
-        if (matchedSettings == getDetectorSettings() && matchedBlend == getBlend())
-        {
-            state.setProperty (matchGainProperty, juce::Decibels::gainToDecibels (engine.getMakeupTarget()), nullptr);
-            state.setProperty (wetMatchGainProperty, juce::Decibels::gainToDecibels (engine.getWetMakeupTarget()), nullptr);
-            state.setProperty (uncompressedMatchGainProperty, juce::Decibels::gainToDecibels (engine.getUncompressedTarget()), nullptr);
-        }
-    }
+    state.setProperty (labOpenProperty, instanceView.labOpen.load(), nullptr);
+    state.setProperty (askedAboutGainReductionProperty, instanceView.askedAboutGainReduction.load(), nullptr);
+    state.setProperty (explainedLabProperty, instanceView.explainedLab.load(), nullptr);
 
     if (const auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -284,49 +276,43 @@ void LuckyCompressorProcessor::setStateInformation (const void* data, int sizeIn
         return;
 
     auto state = juce::ValueTree::fromXml (*xml);
-    for (const auto& entry : state)
     {
-        if (! entry.hasType (memoryType))
-            continue;
-        const auto m = static_cast<int> (entry.getProperty (modeProperty, -1));
-        if (m < 0 || m >= lucky::numModes)
-            continue;
-        const auto fallback = lucky::modes::defaults (static_cast<lucky::Mode> (m));
-        memory[static_cast<size_t> (m)] = { static_cast<float> (entry.getProperty (thresholdId, fallback.thresholdDb)),
-                                            static_cast<float> (entry.getProperty (ratioId, fallback.ratio)),
-                                            static_cast<float> (entry.getProperty (attackId, fallback.attackMs)),
-                                            static_cast<float> (entry.getProperty (releaseId, fallback.releaseMs)),
-                                            static_cast<bool> (entry.getProperty (autoReleaseId, fallback.autoRelease)) };
-        colourMemory[static_cast<size_t> (m)] = static_cast<float> (entry.getProperty (colourId, 100.0f));
+        const juce::SpinLock::ScopedLockType lock (memoryLock);
+        for (const auto& entry : state)
+        {
+            if (! entry.hasType (memoryType))
+                continue;
+            const auto m = static_cast<int> (entry.getProperty (modeProperty, -1));
+            if (m < 0 || m >= lucky::numModes)
+                continue;
+            const auto fallback = lucky::modes::defaults (static_cast<lucky::Mode> (m));
+            memory[static_cast<size_t> (m)] = { { static_cast<float> (entry.getProperty (thresholdId, fallback.thresholdDb)),
+                                                  static_cast<float> (entry.getProperty (ratioId, fallback.ratio)),
+                                                  static_cast<float> (entry.getProperty (attackId, fallback.attackMs)),
+                                                  static_cast<float> (entry.getProperty (releaseId, fallback.releaseMs)),
+                                                  static_cast<bool> (entry.getProperty (autoReleaseId, fallback.autoRelease)) },
+                                                static_cast<float> (entry.getProperty (colourId, 100.0f)),
+                                                std::clamp (static_cast<float> (entry.getProperty (makeupId, 0.0f)), minMakeupDb, maxMakeupDb) };
+        }
     }
 
     for (int i = state.getNumChildren(); --i >= 0;)
         if (state.getChild (i).hasType (memoryType))
             state.removeChild (i, nullptr);
-    const auto savedMatch = readMatchGainDb (state.getProperty (matchGainProperty));
-    const auto savedWetMatch = readMatchGainDb (state.getProperty (wetMatchGainProperty));
-    const auto savedUncompressed = readMatchGainDb (state.getProperty (uncompressedMatchGainProperty)).value_or (0.0f);
-    state.removeProperty (matchGainProperty, nullptr);
-    state.removeProperty (wetMatchGainProperty, nullptr);
-    state.removeProperty (uncompressedMatchGainProperty, nullptr);
+    for (const auto& property : retiredMatchProperties)
+        state.removeProperty (property, nullptr);
+    instanceView.labOpen = static_cast<bool> (state.getProperty (labOpenProperty, false));
+    instanceView.askedAboutGainReduction = static_cast<bool> (state.getProperty (askedAboutGainReductionProperty, false));
+    instanceView.explainedLab = static_cast<bool> (state.getProperty (explainedLabProperty, false));
+    for (const auto& property : { labOpenProperty, askedAboutGainReductionProperty, explainedLabProperty })
+        state.removeProperty (property, nullptr);
     parameters.replaceState (state);
-
-    if (! savedMatch || ! savedWetMatch)
-        return;
-    const juce::SpinLock::ScopedLockType lock (matchLock);
-    matchedSettings = getDetectorSettings();
-    matchedBlend = getBlend();
-    matchedSound = 0;
-    rememberedMatch = true;
-    engine.setWetMakeupTarget (juce::Decibels::decibelsToGain (*savedWetMatch), true);
-    engine.setMakeupTarget (juce::Decibels::decibelsToGain (*savedMatch), true);
-    engine.setUncompressedTarget (juce::Decibels::decibelsToGain (savedUncompressed), true);
 }
 
 void LuckyCompressorProcessor::playTestHit()
 {
     const auto rate = getSampleRate() > 0.0 ? getSampleRate() : lucky::example_hit::sampleRate;
-    engine.playTestHit (lucky::example_hit::renderHit (getDetectorSettings(), rate, matchParameter->load() > 0.5f, getBlend(), getColour()));
+    engine.playTestHit (lucky::example_hit::renderHit (getDetectorSettings(), rate, getHeardBlend(), getColour()));
 }
 
 juce::AudioProcessorEditor* LuckyCompressorProcessor::createEditor()

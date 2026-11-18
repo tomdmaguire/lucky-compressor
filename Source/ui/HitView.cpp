@@ -9,12 +9,12 @@ HitView::HitButton::HitButton()
     setMouseCursor (juce::MouseCursor::PointingHandCursor);
     setWantsKeyboardFocus (false);
     setRepaintsOnMouseActivity (true);
-    setTooltip ("Play the test snare through the compressor (S)");
+    setTooltip ("Play the test snare through the compressor");
 }
 
 int HitView::HitButton::getIdealWidth() const
 {
-    return static_cast<int> (playWidth + juce::GlyphArrangement::getStringWidth (font(), text) + 8.0f + keycapWidth ("S", 16.0f) + 16.0f);
+    return static_cast<int> (playWidth + juce::GlyphArrangement::getStringWidth (font(), text) + 22.0f);
 }
 
 void HitView::HitButton::flash()
@@ -56,9 +56,6 @@ void HitView::HitButton::paint (juce::Graphics& g)
     g.setColour (lit ? colour : (active ? theme::text : theme::textDim));
     g.fillPath (triangle);
 
-    const auto key = content.removeFromRight (keycapWidth ("S", 16.0f)).withSizeKeepingCentre (keycapWidth ("S", 16.0f), 16.0f);
-    paintKeycap (g, key, "S");
-
     g.setColour (active ? theme::text : theme::textDim);
     g.setFont (font());
     g.drawText (text, content.withTrimmedLeft (4.0f), juce::Justification::centredLeft);
@@ -70,16 +67,117 @@ HitView::HitView()
     shownSettings.thresholdDb = 1000.0f;
     hitButton.onClick = [this] { if (onPlayHit) onPlayHit(); };
     addAndMakeVisible (hitButton);
-    info.setTooltip ("A test snare through your settings, so you can see what they do to one hit. S plays it, C compares it with uncompressed.");
+    info.setTooltip ("A test snare through your settings, so you can see what they do to one hit. It plays uncompressed while you compare.");
     addAndMakeVisible (info);
+    colourControl.onChoose = [this] (int index)
+    {
+        if (onColourChosen)
+            onColourChosen (colourSteps[static_cast<size_t> (index)]);
+        revealColour();
+    };
+    colourControl.onHover = [this] (bool hovered)
+    {
+        colourHovered = hovered;
+        colourShownUntil = juce::Time::getMillisecondCounterHiRes() * 0.001 + colourHoverFadeDelaySeconds + colourFadeSeconds;
+        colourFade.startTimerHz (30);
+        repaint();
+    };
+    addChildComponent (colourControl);
+}
+
+HitView::ColourSteps::ColourSteps()
+{
+    setWantsKeyboardFocus (false);
+    setRepaintsOnMouseActivity (true);
+}
+
+juce::Rectangle<float> HitView::ColourSteps::stepArea (int index) const
+{
+    return { labelWidth + stepWidth * static_cast<float> (index), 0.0f, stepWidth, static_cast<float> (getHeight()) };
+}
+
+int HitView::ColourSteps::stepAt (juce::Point<float> point) const
+{
+    for (int i = 0; i < static_cast<int> (colourSteps.size()); ++i)
+        if (stepArea (i).contains (point))
+            return i;
+    return -1;
+}
+
+void HitView::ColourSteps::paint (juce::Graphics& g)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.75f);
+    const auto radius = bounds.getHeight() * 0.5f;
+    g.setColour (theme::outline.brighter (isMouseOver() ? 0.45f : 0.2f));
+    g.drawRoundedRectangle (bounds, radius, 1.0f);
+
+    const auto font = theme::labelFont (11.0f).withStyle ("Bold");
+    g.setFont (font);
+    g.setColour (theme::textDim);
+    g.drawText ("COLOUR", juce::Rectangle<float> (12.0f, 0.0f, labelWidth - 12.0f, static_cast<float> (getHeight())), juce::Justification::centredLeft);
+
+    static const juce::StringArray names { "OFF", juce::String (juce::CharPointer_UTF8 ("1\xc3\x97")), juce::String (juce::CharPointer_UTF8 ("5\xc3\x97")),
+                                           juce::String (juce::CharPointer_UTF8 ("20\xc3\x97")) };
+    const auto hovered = isMouseOver() ? stepAt (getMouseXYRelative().toFloat()) : -1;
+    for (int i = 0; i < names.size(); ++i)
+    {
+        const auto area = stepArea (i).reduced (1.0f, 3.0f);
+        if (i == chosen)
+        {
+            g.setColour (colour.withAlpha (0.22f));
+            g.fillRoundedRectangle (area, area.getHeight() * 0.5f);
+        }
+        g.setColour (i == chosen ? colour : (i == hovered ? theme::text : theme::textDim));
+        g.drawText (names[i], area, juce::Justification::centred);
+    }
+}
+
+void HitView::ColourSteps::mouseMove (const juce::MouseEvent& event)
+{
+    setMouseCursor (stepAt (event.position) >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    repaint();
+}
+
+void HitView::ColourSteps::mouseEnter (const juce::MouseEvent&)
+{
+    if (onHover)
+        onHover (true);
+}
+
+void HitView::ColourSteps::mouseExit (const juce::MouseEvent&)
+{
+    if (onHover)
+        onHover (false);
+}
+
+void HitView::ColourSteps::mouseUp (const juce::MouseEvent& event)
+{
+    if (const auto index = stepAt (event.position); index >= 0 && onChoose)
+        onChoose (index);
+}
+
+void HitView::setColourAmount (float percent, bool available)
+{
+    auto nearest = 0;
+    for (size_t i = 1; i < colourSteps.size(); ++i)
+        if (std::abs (std::log ((percent + 1.0f) / (colourSteps[i] + 1.0f))) < std::abs (std::log ((percent + 1.0f) / (colourSteps[static_cast<size_t> (nearest)] + 1.0f))))
+            nearest = static_cast<int> (i);
+    if (colourControl.chosen != nearest)
+    {
+        colourControl.chosen = nearest;
+        colourControl.repaint();
+    }
+    colourControl.setVisible (available);
 }
 
 void HitView::resized()
 {
     const auto width = hitButton.getIdealWidth();
     hitButton.setBounds (getWidth() - 18 - width, 9, width, 24);
-    const auto labWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (theme::labelFont (12.0f), "LAB"));
+    const auto labWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (theme::labelFont (12.0f), "TEST SNARE"));
     info.setBounds (18 + labWidth + 8, 9 + (24 - InfoDot::size) / 2, InfoDot::size, InfoDot::size);
+    const auto stepsWidth = colourControl.getIdealWidth();
+    colourControl.setBounds (hitButton.getX() - 12 - stepsWidth, 9, stepsWidth, 24);
 }
 
 void HitView::flashHit()
@@ -104,12 +202,6 @@ void HitView::update (const DetectorSettings& settings, double windowSeconds, Bl
     repaint();
 }
 
-void HitView::holdColour (bool held)
-{
-    colourHeld = held;
-    revealColour();
-}
-
 void HitView::revealColour()
 {
     colourShownUntil = juce::Time::getMillisecondCounterHiRes() * 0.001 + colourShownSeconds;
@@ -119,7 +211,7 @@ void HitView::revealColour()
 
 float HitView::colourAlpha() const
 {
-    if (colourHeld)
+    if (colourHovered)
         return 1.0f;
     const auto left = colourShownUntil - juce::Time::getMillisecondCounterHiRes() * 0.001;
     return static_cast<float> (juce::jlimit (0.0, 1.0, left / colourFadeSeconds));
@@ -175,6 +267,8 @@ void HitView::paintColour (juce::Graphics& g, juce::Rectangle<float> area, float
 void HitView::setColour (juce::Colour newColour)
 {
     colour = hitButton.colour = newColour;
+    colourControl.colour = newColour;
+    colourControl.repaint();
     hitButton.repaint();
     repaint();
 }
@@ -185,9 +279,9 @@ void HitView::paint (juce::Graphics& g)
     const auto header = juce::Rectangle<int> (18, 9, getWidth() - 36, 24).toFloat();
     g.setFont (theme::labelFont (12.0f));
     g.setColour (theme::textDim);
-    g.drawText ("LAB", header, juce::Justification::centredLeft);
+    g.drawText ("TEST SNARE", header, juce::Justification::centredLeft);
 
-    const auto area = getLocalBounds().withTrimmedTop (headerHeight).reduced (18, 0).withTrimmedBottom (14).toFloat();
+    const auto area = getLocalBounds().withTrimmedTop (headerHeight).reduced (18, 0).withTrimmedBottom (footerHeight).toFloat();
     const auto half = area.getHeight() * 0.5f - 2.0f;
     paintBench (g, area);
 

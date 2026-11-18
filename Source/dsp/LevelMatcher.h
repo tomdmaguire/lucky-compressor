@@ -9,12 +9,13 @@
 namespace lucky
 {
 
-/** Predicts the make-up gain that makes the compressed signal as loud as the input.
+/** Predicts how loud the compressed signal is next to the input, so Compare can play the input at the
+    compressed signal's loudness.
 
     The audio thread records the last few seconds of input (K-weighted energy and detector level). On request,
     any thread replays that history through a fresh detector with the given settings and compares the energies,
     so a settings change is matched in milliseconds instead of after seconds of listening. The result is used as a
-    fixed gain until the settings change again, so it never undoes the compressor's own levelling.
+    fixed gain until the settings change again.
 
     The history is played through the detector warmUpPasses times before the measured pass, so detectors with memory
     (Opto's release) are warmed up as they would be in the music. The compressed energy is estimated as the input's
@@ -29,11 +30,11 @@ public:
     static constexpr float maxGainDb = 30.0f;
     /** Times the history is played through the detector before the measured pass, to warm up memory (Opto). */
     static constexpr int warmUpPasses = 2;
-    /** Blend can make the output louder than the input, so matching may also turn down, this far at most. */
+    /** The compressed signal can be louder than the input (make-up, Blend), so matching may also turn down, this
+        far at most. */
     static constexpr float minGainDb = -30.0f;
-    /** Level match never pushes a peak above this (or above the input's own loudest peak, if that's higher). The
-        attack lets the front of each hit through before it compresses, so a loudness match alone can put peaks
-        far above the input's, worst on the first hit after a silence. */
+    /** Compare never turns the input up so far that its loudest peak goes above this (or above the input's own
+        peak, if that's higher already). */
     static constexpr float peakCeilingDb = -1.0f;
 
     void prepare (double sampleRate);
@@ -46,21 +47,10 @@ public:
         the dry signal by the blend, as loud as it is uncompressed (up or down); nothing while too little sound has been recorded. */
     std::optional<float> predict (const DetectorSettings&, Blend = {}) const;
 
-    /** Level match with Mix or Blend: the compressed signal's own make-up (applied before it meets the dry signal),
-        and the trim that then brings the combination back to the input's loudness. */
-    struct Makeup
-    {
-        float wet = 1.0f, trim = 1.0f;
-        /** For comparing: the uncompressed signal's gain. Below 1 only when the trim was held down to keep peaks
-            under the ceiling, by as much as it was held down, so both are still as loud as each other. */
-        float uncompressed = 1.0f;
-    };
-
-    /** Any thread: both make-up gains from a single replay of the history; nothing while too little sound has been
-        recorded. The trim is turned down if the loudest peak would otherwise go above peakCeilingDb (the replay's
-        first pass starts with the detector at rest, so this covers the first hit after a silence too), and the
-        uncompressed signal is then turned down by the same amount. */
-    std::optional<Makeup> predictMakeup (const DetectorSettings&, Blend) const;
+    /** Any thread: the gain that makes the recorded input as loud as it is compressed with these settings and
+        combined with the dry signal by the blend (whose wet part includes the make-up). Turning up stops where the
+        input's loudest peak would pass peakCeilingDb. Nothing while too little sound has been recorded. */
+    std::optional<float> predictCompare (const DetectorSettings&, Blend) const;
 
     /** Samples of sound (not silence) recorded since the last reset, capped at the history length. */
     long long getSoundRecorded() const noexcept { return soundRecorded.load (std::memory_order_relaxed); }
@@ -72,11 +62,11 @@ public:
 
 private:
     /** The history's K-weighted energy, uncompressed and weighted by the compressor's gain g and g², from one replay,
-        and its loudest sample before and after compression (the latter over every pass, from a detector at rest on). */
+        and its loudest sample. */
     struct Sums
     {
         double energy = 0.0, gain = 0.0, gainSquared = 0.0;
-        float inputPeak = 0.0f, compressedPeak = 0.0f;
+        float inputPeak = 0.0f;
 
         /** Energy of dry + wet·g, relative to the uncompressed energy. */
         double ratio (Blend) const;

@@ -9,7 +9,7 @@ namespace lucky
 class LevelMatcherTests final : public juce::UnitTest
 {
 public:
-    LevelMatcherTests() : juce::UnitTest ("Level matcher", "Lucky Compressor") {}
+    LevelMatcherTests() : juce::UnitTest ("Level matcher (Compare)", "Lucky Compressor") {}
 
     static constexpr double rate = 48000.0;
 
@@ -127,6 +127,30 @@ public:
             record (m, loud, 0, loud.getNumSamples());
             const auto brickwall = modes::resolve (Mode::clean, { -60.0f, 20.0f, 0.01f, 5.0f, false });
             expect (m.predict (brickwall).value_or (100.0f) <= std::pow (10.0f, 1.5f) + 0.001f);
+        }
+
+        beginTest ("Compare's gain is the inverse of the loudness match, turned up only as far as the peak ceiling");
+        {
+            LevelMatcher m;
+            m.prepare (rate);
+            record (m, loop, 0, total);
+            const auto down = m.predictCompare (heavy, {});
+            expect (down.has_value());
+            expectWithinAbsoluteError (down.value_or (0.0f) * m.predict (heavy).value_or (0.0f), 1.0f, 0.001f);
+
+            const auto boosted = Blend { 0.0f, juce::Decibels::decibelsToGain (12.0f) };
+            const auto none = modes::resolve (Mode::clean, { 0.0f, 1.0f, 10.0f, 100.0f, false });
+            expectWithinAbsoluteError (m.predictCompare (none, boosted).value_or (0.0f), 1.0f, 0.01f, "the loop already peaks near -1 dBFS");
+
+            juce::AudioBuffer<float> quiet (loop);
+            quiet.applyGain (juce::Decibels::decibelsToGain (-20.0f));
+            LevelMatcher q;
+            q.prepare (rate);
+            record (q, quiet, 0, total);
+            const auto peak = quiet.getMagnitude (0, total);
+            const auto capped = q.predictCompare (none, { 0.0f, juce::Decibels::decibelsToGain (30.0f) }).value_or (0.0f);
+            expectWithinAbsoluteError (capped * peak, juce::Decibels::decibelsToGain (LevelMatcher::peakCeilingDb), 0.01f);
+            expectWithinAbsoluteError (q.predictCompare (none, boosted).value_or (0.0f), juce::Decibels::decibelsToGain (12.0f), 0.01f);
         }
     }
 };
