@@ -15,5 +15,9 @@ Lessons for every Lucky plugin live in `../lucky-labs/docs/lessons.md`; read the
 - **Rule:** when a hardware setting change should alter the result and doesn't, check the setting (e.g. with `timing`) before interpreting it.
 
 ## Tests must not race the plug-in's own threads
-- **Mistake:** processor tests called `updateLevelMatch()` while the processor's background thread also ran it; its try-lock made a test call a silent no-op whenever the thread held the lock, so CI failed at random ("1 -> 1").
+- **Mistake:** processor tests called `updateLevelMatch()` (now `updateCompareMatch()`) while the processor's background thread also ran it; its try-lock made a test call a silent no-op whenever the thread held the lock, so CI failed at random ("1 -> 1").
 - **Rule:** when a test drives something a plug-in thread also drives, turn the thread's work off in the test fixture (`setBackgroundMatching (false)`) instead of hoping the timing works out.
+
+## Change only the scope that was asked about
+- **Mistake:** asked whether gain reduction should show all the time in the Lab view, I also removed the GR eye button and prompt from the main view, which nobody asked for.
+- **Rule:** when a request is about one view, mode or state ("in lab mode…"), change only that one. If removing something elsewhere seems to follow, say so and ask first.
