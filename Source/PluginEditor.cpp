@@ -715,6 +715,8 @@ void LuckyCompressorView::paint (juce::Graphics& g)
     const auto row = controlRowArea();
     g.setColour (theme::strip);
     g.fillRect (row);
+    g.setColour (theme::background);
+    g.fillRect (row.withHeight (1));
     g.setColour (theme::outline);
     g.fillRect (row.withTop (row.getBottom() - 1));
     g.fillRect (strip.withHeight (1));
