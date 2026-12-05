@@ -5,7 +5,7 @@ namespace lucky
 {
 namespace
 {
-constexpr int padding = 16, gap = 10, buttonHeight = 28, checkHeight = 22;
+constexpr int padding = 16, gap = 10, buttonHeight = 28, checkHeight = 18;
 } // namespace
 
 juce::TextLayout Prompt::layout (const juce::String& text, juce::FontOptions font, juce::Colour colour, float layoutWidth)
