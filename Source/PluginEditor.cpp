@@ -244,7 +244,7 @@ Knob::Spec mixSpec()
     spec.fromPosition = [] (float p) { return p * 100.0f; };
     spec.defaultValue = 100.0f;
     spec.startLabel = "Dry";
-    spec.endLabel = "Comp";
+    spec.endLabel = "Wet";
     spec.text = [] (float v) { return juce::String (juce::roundToInt (v)) + "%"; };
     spec.caption = [] (float v) { return v >= 99.5f ? juce::String() : v <= 0.5f ? juce::String ("No compression") : juce::String ("Parallel"); };
     return spec;
