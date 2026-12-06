@@ -24,7 +24,7 @@ enum class ReleaseShape
     fixed,
     /** Two-stage, slow stage set by recent compression (Opto). */
     opto,
-    /** Two-stage, faster cousin of opto (VCA Auto). */
+    /** The SSL's two-capacitor release (VCA Auto): quick after a short peak, seconds after sustained compression. */
     automatic,
 };
 
@@ -94,6 +94,9 @@ inline constexpr float optoDbPerPeakReduction = 0.4f;
 inline constexpr std::array<float, 3> vcaRatios { 2.0f, 4.0f, 10.0f };
 inline constexpr std::array<float, 6> vcaAttacksMs { 0.1f, 0.3f, 1.0f, 3.0f, 10.0f, 30.0f };
 inline constexpr std::array<float, 4> vcaReleasesMs { 100.0f, 300.0f, 600.0f, 1200.0f };
+/** Time constants of the release steps, measured on the SSL dataset (docs/modes-and-classics.md): the labels are
+    roughly the time to recover 90%, not 63%. */
+inline constexpr std::array<float, 4> vcaReleaseTimeConstantsMs { 97.0f, 134.0f, 266.0f, 495.0f };
 
 /** A mode's display name, e.g. "Clean". */
 const char* name (Mode);
