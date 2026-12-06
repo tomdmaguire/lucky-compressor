@@ -122,6 +122,9 @@ DetectorSettings resolve (Mode mode, const Controls& controls)
             settings.kneeDb = 3.0f;
             if (c.autoRelease)
                 settings.release = ReleaseShape::automatic;
+            else
+                settings.releaseMs = vcaReleaseTimeConstantsMs[static_cast<size_t> (
+                    std::distance (vcaReleasesMs.begin(), std::find (vcaReleasesMs.begin(), vcaReleasesMs.end(), c.releaseMs)))];
             break;
     }
     return settings;

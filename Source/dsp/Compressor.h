@@ -21,14 +21,14 @@ public:
     /** Gain reduction the gain computer asks for at a steady level, before any smoothing. */
     float staticReduction (float levelDb) const noexcept;
 
-    /** The slow stage's current release time in seconds for two-stage shapes, else the fixed release. */
+    /** Opto: the slow stage's current release time. VCA Auto: how long the current reduction takes to recover 90%.
+        Fixed: the release time constant. In seconds. */
     float getReleaseSeconds() const noexcept;
-
-    /** Release of the fast stage: about half the reduction lets go this quickly. */
-    static float fastStageMs (ReleaseShape) noexcept;
 
 private:
     void updateSlowStage() noexcept;
+    float processAutomatic (float target) noexcept;
+    float autoRecoverySeconds() const noexcept;
     float coefficient (float milliseconds) const noexcept;
 
     DetectorSettings settings;
@@ -36,6 +36,8 @@ private:
     float attackCoefficient = 0.0f, releaseCoefficient = 0.0f, fastCoefficient = 0.0f, slowCoefficient = 0.0f;
     float memoryRate = 0.0f;
     float fast = 0.0f, slow = 0.0f, memory = 0.0f, slowSeconds = 0.4f;
+    float shareRate = 0.0f, fillRate = 0.0f, leakRate = 0.0f;
+    float charge = 0.0f, held = 0.0f, autoSeconds = 0.0f;
     int samplesUntilUpdate = 0;
 };
 

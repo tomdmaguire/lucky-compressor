@@ -8,6 +8,15 @@ namespace
 {
 constexpr int slowUpdateInterval = 32;
 constexpr float silenceDb = -120.0f;
+
+constexpr float optoFastStageMs = 60.0f;
+constexpr double optoMemorySeconds = 3.0;
+
+/** VCA Auto, the SSL's two-capacitor release, fitted to Thompson & Heilemann's SSL Bus Compressor Control Voltage
+    Dataset (CC BY 4.0, https://doi.org/10.60593/ur.d.31892026.v1). The small capacitor charges at the attack time and
+    empties only into the large one; the large one fills from it and leaks away. docs/modes-and-classics.md has the fit. */
+constexpr double autoShareSeconds = 0.052, autoFillSeconds = 0.77, autoLeakSeconds = 4.25;
+constexpr float autoRecoveredFraction = 0.1f, autoLongestSeconds = 60.0f;
 } // namespace
 
 void Compressor::prepare (double newSampleRate)
@@ -20,8 +29,10 @@ void Compressor::prepare (double newSampleRate)
 void Compressor::reset() noexcept
 {
     fast = slow = memory = 0.0f;
+    charge = held = 0.0f;
     samplesUntilUpdate = 0;
     updateSlowStage();
+    autoSeconds = autoRecoverySeconds();
 }
 
 float Compressor::coefficient (float milliseconds) const noexcept
@@ -29,26 +40,23 @@ float Compressor::coefficient (float milliseconds) const noexcept
     return static_cast<float> (std::exp (-1.0 / (std::max (milliseconds, 0.001f) * 0.001 * sampleRate)));
 }
 
-float Compressor::fastStageMs (ReleaseShape shape) noexcept
-{
-    return shape == ReleaseShape::opto ? 60.0f : 100.0f;
-}
-
 void Compressor::setSettings (const DetectorSettings& newSettings) noexcept
 {
     settings = newSettings;
     attackCoefficient = coefficient (settings.attackMs);
     releaseCoefficient = coefficient (settings.releaseMs);
-    fastCoefficient = coefficient (fastStageMs (settings.release));
-    const auto memorySeconds = settings.release == ReleaseShape::opto ? 3.0 : 1.5;
-    memoryRate = static_cast<float> (1.0 - std::exp (-1.0 / (memorySeconds * sampleRate)));
+    fastCoefficient = coefficient (optoFastStageMs);
+    memoryRate = static_cast<float> (1.0 - std::exp (-1.0 / (optoMemorySeconds * sampleRate)));
+    shareRate = static_cast<float> (1.0 / (autoShareSeconds * sampleRate));
+    fillRate = static_cast<float> (1.0 / (autoFillSeconds * sampleRate));
+    leakRate = static_cast<float> (1.0 / (autoLeakSeconds * sampleRate));
     updateSlowStage();
+    autoSeconds = autoRecoverySeconds();
 }
 
 void Compressor::updateSlowStage() noexcept
 {
-    slowSeconds = settings.release == ReleaseShape::opto ? std::min (5.0f, 0.4f + 0.3f * memory)
-                                                          : std::min (1.5f, 0.2f + 0.1f * memory);
+    slowSeconds = std::min (5.0f, 0.4f + 0.3f * memory);
     slowCoefficient = coefficient (slowSeconds * 1000.0f);
 }
 
@@ -78,6 +86,9 @@ float Compressor::process (float absoluteLevel) noexcept
         return fast;
     }
 
+    if (settings.release == ReleaseShape::automatic)
+        return processAutomatic (target);
+
     if (--samplesUntilUpdate <= 0)
     {
         samplesUntilUpdate = slowUpdateInterval;
@@ -91,9 +102,58 @@ float Compressor::process (float absoluteLevel) noexcept
     return reduction;
 }
 
+float Compressor::processAutomatic (float target) noexcept
+{
+    if (target > charge)
+        charge = target + attackCoefficient * (charge - target);
+
+    const auto flow = charge - held;
+    charge -= flow * shareRate;
+    held += flow * fillRate - held * leakRate;
+
+    if (--samplesUntilUpdate <= 0)
+    {
+        samplesUntilUpdate = slowUpdateInterval;
+        autoSeconds = autoRecoverySeconds();
+    }
+    return charge;
+}
+
+float Compressor::autoRecoverySeconds() const noexcept
+{
+    // Left alone, the network is linear: charge(t) = p·e^(λ1·t) + q·e^(λ2·t). With nothing held yet, it reports
+    // how fast a fresh peak would let go.
+    const auto fresh = charge < 1.0e-3f;
+    const auto start = fresh ? 1.0 : static_cast<double> (charge);
+    const auto startHeld = fresh ? 0.0 : static_cast<double> (held);
+
+    const auto a = 1.0 / autoShareSeconds, b = 1.0 / autoFillSeconds, c = 1.0 / autoLeakSeconds;
+    const auto sum = a + b + c;
+    const auto root = std::sqrt (sum * sum - 4.0 * a * c);
+    const auto lambda1 = 0.5 * (-sum + root), lambda2 = 0.5 * (-sum - root);
+    const auto slope = -a * (start - startHeld);
+    const auto p = (slope - lambda2 * start) / (lambda1 - lambda2);
+    const auto q = start - p;
+    const auto goal = autoRecoveredFraction * start;
+
+    double low = 0.0, high = autoLongestSeconds;
+    for (int i = 0; i < 40; ++i)
+    {
+        const auto t = 0.5 * (low + high);
+        (p * std::exp (lambda1 * t) + q * std::exp (lambda2 * t) > goal ? low : high) = t;
+    }
+    return static_cast<float> (high);
+}
+
 float Compressor::getReleaseSeconds() const noexcept
 {
-    return settings.release == ReleaseShape::fixed ? settings.releaseMs * 0.001f : slowSeconds;
+    switch (settings.release)
+    {
+        case ReleaseShape::fixed: return settings.releaseMs * 0.001f;
+        case ReleaseShape::automatic: return autoSeconds;
+        case ReleaseShape::opto: break;
+    }
+    return slowSeconds;
 }
 
 } // namespace lucky

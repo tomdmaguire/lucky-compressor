@@ -45,9 +45,17 @@ public:
             const auto s = modes::resolve (Mode::vca, { -18.0f, 5.0f, 2.0f, 450.0f, false });
             expectEquals (s.ratio, 4.0f);
             expectEquals (s.attackMs, 3.0f);
-            expectEquals (s.releaseMs, 600.0f);
+            expectEquals (s.releaseMs, 266.0f);
             expect (s.release == ReleaseShape::fixed);
+            expectEquals (modes::constrain (Mode::vca, { -18.0f, 5.0f, 2.0f, 450.0f, false }).releaseMs, 600.0f);
             expect (modes::resolve (Mode::vca, { -18.0f, 4.0f, 10.0f, 300.0f, true }).release == ReleaseShape::automatic);
+        }
+
+        beginTest ("VCA release steps run at the time constants measured on the SSL");
+        {
+            const float labels[] { 100.0f, 300.0f, 600.0f, 1200.0f }, measured[] { 97.0f, 134.0f, 266.0f, 495.0f };
+            for (int i = 0; i < 4; ++i)
+                expectEquals (modes::resolve (Mode::vca, { -18.0f, 4.0f, 10.0f, labels[i], false }).releaseMs, measured[i]);
         }
 
         beginTest ("Clean passes values through and caps release at the scale's end");
