@@ -1,6 +1,6 @@
 # Lucky Compressor: v1 spec
 
-A compressor that is good enough for real mixes and teaches you to hear compression while you use it.
+A compressor for learning by ear: it shows what compression does and how the classics differ, and you can still leave it on a mix. Each mode has its classic's settings; underneath they share one engine, so it isn't a clone of their sound (`docs/modes-and-classics.md`).
 
 The agreed look and behaviour come from the browser prototype in `prototype/index.html`. Where this spec and the prototype disagree, this spec wins.
 
