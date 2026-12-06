@@ -65,7 +65,7 @@ Every mode starts with the threshold at 0 dB, so a new instance changes nothing 
 
 - The FET dials are logarithmic: `attack ms = 0.8 × (0.02/0.8)^((dial−1)/6)`, `release ms = 1100 × (50/1100)^((dial−1)/6)`.
 - Stepped values snap to the nearest step on a log scale.
-- Opto release and VCA Auto use two-stage release (below).
+- Opto release is two-stage; VCA Auto and the VCA release steps follow the SSL dataset (below).
 - Trademarks: mode buttons use the technology name only. "Think 1176" etc. appears in tips and docs, never as product branding.
 
 ## Detector
@@ -76,7 +76,9 @@ Every mode starts with the threshold at 0 dB, so a new instance changes nothing 
   - above `T + W/2`: reduction `(x − T)(1 − 1/R)`
   - in between: `(1 − 1/R)(x − T + W/2)² / (2W)`
 - Smoothing in the gain-reduction domain (dB), one-pole, branching: attack time constant while reduction rises, release while it falls. Time constants are the time to reach 63% of a step.
-- Two-stage release (Opto, VCA Auto): the reduction is the average of a fast follower and a slow follower. Both attack at the attack time. The fast one releases in 60 ms (Opto) or 100 ms (Auto), so about half the reduction lets go quickly. The slow one releases in a time that grows with recent compression: a memory follows the average reduction over 3 s (Opto) or 1.5 s (Auto), and slow release = `min(5 s, 0.4 + 0.3 × memory dB)` for Opto, `min(1.5 s, 0.2 + 0.1 × memory dB)` for Auto. The current slow release time is published for the UI.
+- Two-stage release (Opto): the reduction is the average of a fast follower and a slow follower. Both attack at the attack time. The fast one releases in 60 ms, so about half the reduction lets go quickly. The slow one releases in a time that grows with recent compression: a memory follows the average reduction over 3 s, and slow release = `min(5 s, 0.4 + 0.3 × memory dB)`. The current slow release time is published for the UI.
+- VCA Auto: the SSL's two-capacitor release, fitted to the SSL dataset (`docs/modes-and-classics.md`). A small store charges at the attack time and empties only into a large one (τ 52 ms); the large one fills from it (τ 0.77 s) and leaks away (τ 4.25 s). The reduction is the small store. A short peak lets go in about 0.2 s; a second of compression leaves most of it held for seconds (90% recovered after about 9 s). The time for the current reduction to recover 90% is published for the UI.
+- VCA fixed release: the labels 0.1, 0.3, 0.6, 1.2 s are roughly the SSL's time to recover 90%, so each step runs at the time constant measured on the SSL dataset: 97, 134, 266, 495 ms.
 
 ## Level match
 
@@ -178,9 +180,8 @@ passes with no warnings.
   not on matching a plugin's output.
 - Serial compression (two stages, e.g. FET → Opto); a browser mock-up is in `prototype/chain.html`. Parked: two
   instances do the job for now.
-- Check VCA against Thompson & Heilemann's SSL bus compressor dataset, now published (DAFx26; https://doi.org/10.60593/ur.d.31892026):
-  219 clips through a 1991 SSL G384 at 90 settings, with the gain-reduction control voltage, about 270 GB. Confirm the
-  licence on Figshare first.
+- Check the rest of VCA against Thompson & Heilemann's SSL bus compressor dataset (CC BY 4.0; release steps and Auto
+  are done, see `docs/modes-and-classics.md`): the knee at each ratio from the ramps, and the loop's effect on attack.
 - More Lab samples to choose from besides the snare (e.g. a bass note, a vocal phrase, a kick), CC0 or our own.
 - Tip copy pass.
 - 676 follow-ups: the dynamics checklist in `docs/676-comparison.md` (release at dial 7 measured 223 ms against the
