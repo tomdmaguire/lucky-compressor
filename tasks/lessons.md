@@ -21,3 +21,7 @@ Lessons for every Lucky plugin live in `../lucky-labs/docs/lessons.md`; read the
 ## Change only the scope that was asked about
 - **Mistake:** asked whether gain reduction should show all the time in the Lab view, I also removed the GR eye button and prompt from the main view, which nobody asked for.
 - **Rule:** when a request is about one view, mode or state ("in lab mode…"), change only that one. If removing something elsewhere seems to follow, say so and ask first.
+
+## Check which unit a mode models before comparing it with hardware
+- **Mistake:** explaining detection, I described VCA mode as dbx 160 style (RMS, feed-forward), but it models the SSL G-series bus compressor; the dbx link is only the dbx 202 VCA chip inside the SSL.
+- **Rule:** before saying how a mode compares with its classic, read `Source/ui/Tips.cpp`, `docs/spec.md` and `docs/colour-sources.md` for which unit it follows, and say "I don't know" about that unit's design rather than borrowing facts from another one.
