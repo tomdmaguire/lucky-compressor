@@ -26,7 +26,6 @@ A zip for installing by hand is also on the [releases page](https://github.com/t
 - **The Lab** (THE LAB, under the modes): opens a drawer with your sound drawn before and after, the threshold and the gain reduction as a line, and a real snare (with a little room) run through your settings and drawn cycle by cycle. **PLAY** plays it, compressed exactly as drawn, on its own path so it never touches your track. Close it to mix by ear.
 - **Colour**: FET, Opto and VCA add a taste of their classic's tone, an approximation built from published measurements of real units and from our own hardware measurements (see [`docs/colour-sources.md`](docs/colour-sources.md)). It always plays at 1× (about the hardware's level); in the Lab, steps of Off, 1×, 5× and 20× let you hear it exaggerated and show the harmonics it adds.
 - **Mix or Blend**, per mode: Mix crossfades from dry to compressed; Blend keeps the dry signal at 0 dB and adds the compressed one underneath (New York style).
-- **No keyboard shortcuts**: every key stays with your DAW.
 - **Window size** from 75% to 200%, from the ••• menu.
 - **Light**: about 0.1 to 0.6% of one core per instance at 48 kHz on an Apple Silicon Mac, the slowest block under 4% of its deadline at a 32-sample buffer, and no latency.
 
