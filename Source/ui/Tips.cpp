@@ -8,9 +8,9 @@ juce::String mode (Mode m)
     switch (m)
     {
         case Mode::clean: return "Clean: transparent, with no colour of its own.";
-        case Mode::fet: return "FET: think 1176. Fast and bold: grabs the hits on drums and vocals.";
-        case Mode::opto: return "Opto: think LA-2A. Slow and smooth: gently evens out vocals and bass.";
-        case Mode::vca: return "VCA: think SSL bus compressor. Tight and punchy: glues a mix together.";
+        case Mode::fet: return "FET: think 1176. The fastest attack: hear it grab the hits on drums and vocals.";
+        case Mode::opto: return "Opto: think LA-2A. Slow and smooth: the release follows the music.";
+        case Mode::vca: return "VCA: think SSL bus compressor. Gentle ratios and Auto release: the classic for glue.";
     }
     return {};
 }

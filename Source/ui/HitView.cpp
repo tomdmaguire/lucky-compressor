@@ -69,7 +69,7 @@ HitView::HitView()
     addAndMakeVisible (hitButton);
     info.setTooltip ("Test snare: one hit through your settings, so you can see what they do to it.");
     addAndMakeVisible (info);
-    colourControl.setTooltip (juce::String (juce::CharPointer_UTF8 ("Colour: the classic's own tone. 1\xc3\x97 is the hardware's; 5\xc3\x97 and 20\xc3\x97 "
+    colourControl.setTooltip (juce::String (juce::CharPointer_UTF8 ("Colour: a taste of the classic's tone. 1\xc3\x97 is about the hardware's level; 5\xc3\x97 and 20\xc3\x97 "
                                                                     "exaggerate it so you can hear what it adds, and Off is clean. Closing the Lab puts it back to 1\xc3\x97.")));
     colourControl.onChoose = [this] (int index)
     {

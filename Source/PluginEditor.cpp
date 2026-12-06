@@ -754,7 +754,7 @@ void LuckyCompressorView::showLabState()
     hitView.setVisible (labView);
     liveView.setVisible (labView);
     labButton.setToggleState (labView, juce::dontSendNotification);
-    labButton.setTooltip (labView ? "The Lab: close it to mix by ear" : "The Lab: explore how your settings work, try them on a test snare and hear each classic's tone.");
+    labButton.setTooltip (labView ? "The Lab: close it to mix by ear" : "The Lab: explore how your settings work, try them on a test snare and hear a taste of each classic's tone.");
     owner.setLabColour (labView);
 }
 
