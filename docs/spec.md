@@ -155,6 +155,11 @@ Levels are read with 0 dBFS = +18 dBu. The amount scales the harmonics (2× ≈ 
 are redesigned per amount). 1× is captioned
 "Like the hardware". To be compared with a Behringer 676 (FET) measured through an audio interface.
 
+Known issue: Colour isn't oversampled, so harmonics above half the sample rate fold back. Measured at 44.1 kHz with a
+−12 dBFS sine at 15 or 18 kHz and 6 dB of reduction, the folded tones are about −74 to −79 dBFS for FET, −87 for VCA
+and **−48 dBFS for Opto** (its compressing H3 is −36 dBc) at 1×, and about 26 dB higher at 20×. Fixing it means
+oversampling the wet path with linear-phase filters, delaying the dry path to match and reporting latency; not decided.
+
 ## Performance
 
 `LuckyCompressorBench` (48 kHz, stereo, Colour 1×, Mix 60%, level match on, Apple Silicon): 0.1% (Clean) to 0.6% (FET) of
@@ -166,13 +171,17 @@ passes with no warnings.
 
 ## Later (not v1)
 
-- Feedback detection for Opto and FET, as in the LA-2A and 1176 circuits (the detector hears the output, so the
+- Feedback detection for Opto and FET, as in the LA-2A and 1176 circuits (see `docs/modes-and-classics.md` for how
+  each mode differs from its classic and what to measure first) (the detector hears the output, so the
   first milliseconds of a hit slip through and the body is held more evenly). Every mode is feedforward now; on a
   drum bus Opto can sound a little beefier with less click than the original. Base it on the published circuits,
   not on matching a plugin's output.
 - Serial compression (two stages, e.g. FET → Opto); a browser mock-up is in `prototype/chain.html`. Parked: two
   instances do the job for now.
-- Check VCA against Thompson & Heilemann's SSL bus compressor dataset (real hardware, CC BY 4.0) once it is released.
+- Check VCA against Thompson & Heilemann's SSL bus compressor dataset, now published (DAFx26; https://doi.org/10.60593/ur.d.31892026):
+  219 clips through a 1991 SSL G384 at 90 settings, with the gain-reduction control voltage, about 270 GB. Confirm the
+  licence on Figshare first.
 - More Lab samples to choose from besides the snare (e.g. a bass note, a vocal phrase, a kick), CC0 or our own.
 - Tip copy pass.
-- 676 follow-ups: release at dial 7 (measured 223 ms against the manual's 50 ms), a Ratio 4 curve, attack times.
+- 676 follow-ups: the dynamics checklist in `docs/676-comparison.md` (release at dial 7 measured 223 ms against the
+  manual's 50 ms, the Ratio 4 curve, attack times, program dependence).
