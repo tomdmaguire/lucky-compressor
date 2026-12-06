@@ -115,3 +115,17 @@ Findings 1 and 2 are in `Source/dsp/Colour.*` as proposed. Lucky Compressor re-m
   676's low-frequency distortion (Finding 4), not modelled.
 - Moore's point (1 kHz, 6.6 dB of reduction, 20:1, fastest): THD 0.161% (Colour 0: 0.134%;
   676: 0.166%; Moore's Blackface: 0.16%).
+
+## Next session: dynamics
+
+The sessions so far measured Colour. These measure how the 676 moves, for FET's timing and for feedback (see
+`docs/modes-and-classics.md`). Keep every csv. `timing` always steps −30 → −6 → −30 dBFS, so set the amount of
+reduction with the 676's Input knob.
+
+- **Release at 7:** Attack 3, at least 10 dB of reduction, `timing`. Decides between the 223 ms measured and the manual's 50 ms.
+- **Attack at 1, 3, 5 and 7:** `timing` with Input set for about 10 dB of reduction.
+- **Ratio curves:** `curve` at each ratio button (4, 8, 12, 20). Ratio 4 measured about 5.7:1 last time but the csv
+  wasn't kept.
+- **Program dependence:** `timing` at the same Attack and Release with Input set for about 3, 10 and 20 dB of
+  reduction: a feedback design's attack and release should change with the amount; Lucky Compressor's don't.
+
