@@ -31,7 +31,7 @@ Prompt::Text Prompt::lab()
 {
     return { "Welcome to the Lab",
              "Explore how compression works: see what your settings do (gain reduction drawn and as a number), try them on "
-             "a test snare, and hear each classic's tone with Colour, exaggerated.\n\nHandy for learning. Switch it off to mix by ear.",
+             "a test snare, and hear a taste of each classic's tone with Colour, exaggerated.\n\nHandy for learning. Switch it off to mix by ear.",
              "Got it", {}, "Don't show this again" };
 }
 
