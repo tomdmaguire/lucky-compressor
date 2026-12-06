@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lucky Compressor</title>
-<meta name="description" content="Lucky Compressor: a free compressor plugin for macOS that sounds great in a real mix and lets you hear exactly what compression is doing. Clean, FET, Opto and VCA modes on the same dials, level matching, a Lab that shows attack and release on a real snare, and colour voiced from published measurements of the classic units.">
+<meta name="description" content="Lucky Compressor: a free compressor plugin for macOS that shows you what compression is doing and how the classics differ. Clean, FET, Opto and VCA modes on the same dials, with each classic's real settings, a level-matched Compare, a Lab that shows attack and release on a real snare, and a taste of each classic's tone.">
 <meta property="og:title" content="Lucky Compressor">
-<meta property="og:description" content="Compression, made clear. A great-sounding compressor for real mixes that shows you what each setting does to your sound. Free for macOS, VST3 and AU.">
+<meta property="og:description" content="Compression, made clear. Try the settings of the classic compressors side by side and see what each one does to your sound. Free for macOS, VST3 and AU.">
 <meta property="og:image" content="https://tomdmaguire.github.io/lucky-compressor/assets/fet.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
@@ -119,6 +119,9 @@
   .notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 40px; color: var(--dim); }
   .notes h3 { font-family: var(--display); font-weight: 600; font-size: 19px; letter-spacing: 0.03em; color: var(--text); margin: 0 0 4px; }
   .notes p { margin: 0; }
+  .notes ul { margin: 0; padding-left: 1.2em; }
+  .notes li + li { margin-top: 6px; }
+  #real .aside { font-size: 15px; color: var(--dim); margin: 24px 0 0; }
 
   footer { border-top: 1px solid var(--line); padding-block: 36px 48px; color: var(--dim); font-size: 14px; }
   footer .wrap { display: grid; gap: 12px; }
@@ -158,7 +161,7 @@
       <div>
         <span class="label">Free compressor plugin for macOS &middot; VST3 &amp; AU</span>
         <h1>Compression, made clear.</h1>
-        <p><strong>A great-sounding compressor for real mixes that shows you what each setting does to your sound, so you know what you're listening for.</strong></p>
+        <p><strong>See what every setting does to your sound, and how the classic compressors differ. A compressor for learning by ear that you can still leave on a mix.</strong></p>
         <div class="actions">
           <a class="button primary" href="https://github.com/tomdmaguire/lucky-compressor/releases/latest/download/Lucky-Compressor.pkg">Download for Mac</a>
           <a class="button secondary" href="#install">How to install</a>
@@ -173,8 +176,8 @@
     </div>
 
     <figure class="shot">
-      <img src="assets/fet.png" width="1800" height="1200" alt="Lucky Compressor in FET mode on a drum loop. A one-line tip at the top describes the mode. The live view shows the input faint and the compressed signal solid, with the gain reduction as a white line from the top. The Lab on the right runs a test snare through the same settings. Six knobs: Input, Ratio, Attack, Release, Colour and Mix.">
-      <figcaption>FET mode on a drum loop. The white line is the compression; the Lab on the right shows what the same settings do to a single snare hit.</figcaption>
+      <img src="assets/fet.png" width="1800" height="1256" alt="Lucky Compressor in FET mode on a drum loop with the Lab open. Under the mode tabs, a row holds the GR button, THE LAB and Compare. On the left, your sound: the input faint and the compressed signal solid, with the gain reduction as a white line from the top. On the right, a test snare through the same settings, with Colour steps Off, 1x, 5x and 20x. Six knobs: Threshold, Make-up, Attack, Release, Ratio and Mix.">
+      <figcaption>FET mode on a drum loop, with the Lab open. The white line is the compression; on the right, the same settings on a single snare hit.</figcaption>
     </figure>
   </div>
 
@@ -185,27 +188,27 @@
       <div class="features">
         <div class="feature" style="--dot: var(--blue)">
           <h3>The classics, side by side</h3>
-          <p>Clean, FET, Opto and VCA share one set of dials marked in real milliseconds, so you can see where each classic sits: an 1176-style FET can't attack slower than 0.8&nbsp;ms, an LA-2A-style Opto is always 10&nbsp;ms.</p>
+          <p>Clean, FET, Opto and VCA share one set of dials marked in real milliseconds, so you can see where each classic sits: an 1176 can't attack slower than 0.8&nbsp;ms, an LA-2A always attacks at about 10&nbsp;ms, an SSL's release clicks between four positions or Auto.</p>
         </div>
         <div class="feature" style="--dot: var(--gold)">
           <h3>Hear compression, not loudness</h3>
-          <p>Louder always sounds better, so Level Match turns the compressed sound to the same loudness as your track before you hear it. Level-matched as you turn, then held steady.</p>
+          <p>Louder always sounds better, so Compare plays your sound without compression at the compressed sound's loudness. Switch back and forth and only the compression changes. Make-up is yours to set: nothing turns the compressed sound up behind your back.</p>
         </div>
         <div class="feature" style="--dot: var(--pink)">
           <h3>Gain reduction hidden by default</h3>
-          <p>Most of us learned compression from a number: aim for a few dB of gain reduction. Lucky Compressor draws what the compression does to your sound and keeps the number hidden until you ask for it, so you learn what 3&nbsp;dB sounds like instead of chasing it.</p>
+          <p>Most of us learned compression from a number: aim for a few dB of gain reduction. Lucky Compressor keeps the number hidden until you ask for it, so you learn what 3&nbsp;dB sounds like instead of chasing it. The Threshold dial glows softly while it works.</p>
         </div>
         <div class="feature" style="--dot: var(--cream)">
           <h3>Parallel built in</h3>
-          <p>Mix crossfades from dry to compressed, and both sides arrive equally loud, so the whole knob is useful. Switch to Blend for New York-style compression: your dry track stays at 0&nbsp;dB and the compressed one is added underneath.</p>
+          <p>Mix crossfades from dry to compressed. Make-up comes before it, so with both sides at the same level the whole knob is useful. Switch to Blend for New York-style compression: your dry track stays at 0&nbsp;dB and the compressed one is added underneath.</p>
         </div>
         <div class="feature" style="--dot: var(--aqua)">
           <h3>Colour you can turn up</h3>
-          <p>Each mode adds the tone of its classic, voiced from published measurements of real units. Turn it up to hear the character clearly, then back it off. The Lab shows the harmonics it adds as you turn it.</p>
+          <p>A taste of each classic's tone, built from published measurements: the harmonics it adds and how they grow as it works harder. It's always on at the hardware's level; in the Lab, step it up to 5&times; or 20&times; to hear what kind of character each one adds, and see the harmonics.</p>
         </div>
         <div class="feature" style="--dot: var(--green)">
           <h3>The Lab</h3>
-          <p>A real snare, run through your settings and drawn cycle by cycle: watch a fast attack flatten the crack and a slow release leave the room squashed.</p>
+          <p>Open it to see your sound and the gain reduction drawn live, and a real snare run through your settings cycle by cycle: watch a fast attack flatten the crack and a slow release leave the room squashed. Close it to mix by ear.</p>
         </div>
       </div>
     </div>
@@ -214,8 +217,8 @@
   <section id="modes">
     <div class="wrap">
       <span class="label">Modes</span>
-      <h2>Four characters, one set of dials.</h2>
-      <p class="intro">Each mode follows the published behaviour of the compressor it's named after: its attack and release range, its ratios, the way it lets go, and the controls it gives you. Four carefully modelled compression behaviours, not circuit clones: the characters, ready to mix with.</p>
+      <h2>Four classics, one set of dials.</h2>
+      <p class="intro">Each mode gives you the controls of the compressor it's named after: its attack and release range, its ratios and its switch positions, checked against the manuals and, for the SSL, measured hardware. Underneath, all four run the same engine, so they show how the classics are set up differently, not exactly how each one sounds.</p>
       <div class="features modes">
         <div class="feature" style="--dot: var(--gold)">
           <h3>Clean</h3>
@@ -225,29 +228,56 @@
         <div class="feature" style="--dot: var(--pink)">
           <h3>FET</h3>
           <p class="think">Think 1176</p>
-          <p>The fastest classic. Attack from 20&nbsp;&micro;s to 0.8&nbsp;ms and release from 50&nbsp;ms to 1.1&nbsp;s, on dials that count up to go faster, ratios of 4, 8, 12 and 20. Grabs every peak.</p>
+          <p>The fastest classic. Attack from 20&nbsp;&micro;s to 0.8&nbsp;ms and release from 50&nbsp;ms to 1.1&nbsp;s, on dials that count up to go faster, ratios of 4, 8, 12 and 20. Hear what a really fast attack does to a transient.</p>
         </div>
         <div class="feature" style="--dot: var(--green)">
           <h3>Opto</h3>
           <p class="think">Think LA-2A</p>
-          <p>Slow and smooth. One main knob, Peak Reduction, at a gentle 3:1 and a fixed 10&nbsp;ms attack. The release follows the music: the harder you push it, the longer it holds on.</p>
+          <p>Just the threshold (the Lab shows it as the LA-2A's Peak Reduction), at about 3:1 with a fixed 10&nbsp;ms attack. The release follows the music: the harder you push it, the longer it holds on. Hear compression you don't set, only feed.</p>
         </div>
         <div class="feature" style="--dot: var(--blue)">
           <h3>VCA</h3>
           <p class="think">Think SSL bus compressor</p>
-          <p>Tight and punchy, for glue. Attack 0.1 to 30&nbsp;ms, release 0.1 to 1.2&nbsp;s or Auto, ratios of 2, 4 and 10, each knob clicking between the hardware's positions.</p>
+          <p>Attack 0.1 to 30&nbsp;ms, release 0.1 to 1.2&nbsp;s or Auto, ratios of 2, 4 and 10, each knob clicking between the hardware's positions. Auto's release is fitted to measurements of a real SSL: quick after a peak, seconds after sustained compression. Hear why it's the one people reach for to glue a mix.</p>
         </div>
       </div>
       <div class="split" style="margin-top: 48px">
         <div class="copy">
-          <p><strong>Colour from the real units.</strong> FET, Opto and VCA each add the tone of their classic: the harmonics it adds, how they grow with level and compression, and any roll-off at the ends of the spectrum. It's voiced from the original manuals, academic measurements of real 1176s and LA-2As, the VCA chip's datasheet, and our own measurements of a hardware FET compressor.</p>
+          <p><strong>A taste of the real units.</strong> FET, Opto and VCA each add an approximation of their classic's tone: the harmonics it adds, how they grow with level and compression, and any roll-off at the ends of the spectrum. It's built from the original manuals, academic measurements of real 1176s and LA-2As, the VCA chip's datasheet, and our own measurements of a hardware FET compressor.</p>
           <p class="aside">Every figure and its source is listed in <a href="https://github.com/tomdmaguire/lucky-compressor/blob/main/docs/colour-sources.md">colour-sources.md</a>. Thanks to Austin Moore (University of Huddersfield) for his published measurements of real 1176s and LA-2As.</p>
         </div>
         <figure class="shot">
-          <img src="assets/opto-colour.png" width="1800" height="1200" loading="lazy" alt="Lucky Compressor in Opto mode with Colour at 5 times. A panel in the Lab reads Harmonics added: 2nd (warm) at minus 33 dB and 3rd (edgy) at minus 28 dB below the hit.">
+          <img src="assets/opto-colour.png" width="1800" height="1256" loading="lazy" alt="Lucky Compressor in Opto mode with Colour at 5 times. A panel in the Lab reads Harmonics added: 2nd (warm) at minus 33 dB and 3rd (edgy) at minus 28 dB below the hit.">
           <figcaption>Turning Colour shows the harmonics it adds to the test snare: here Opto at 5&times;, mostly edgy third harmonic.</figcaption>
         </figure>
       </div>
+    </div>
+  </section>
+
+  <section id="real" aria-label="What's real, and what isn't">
+    <div class="wrap">
+      <span class="label">Honestly</span>
+      <h2>What's real, and what isn't.</h2>
+      <p class="intro">Lucky Compressor is about understanding compression, so here's exactly what it copies from the classics and what it simplifies.</p>
+      <div class="notes">
+        <div>
+          <h3>Real</h3>
+          <ul>
+            <li>Every classic's attack, release and ratio settings, from the manuals.</li>
+            <li>The SSL's release steps and Auto release, fitted to measurements of a real SSL bus compressor (Thompson &amp; Heilemann's dataset).</li>
+            <li>The LA-2A's two-speed release, from its manual.</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Simplified</h3>
+          <ul>
+            <li>One engine underneath. The 1176 and LA-2A measure their own output (feedback); Lucky measures the input in every mode. It's the biggest reason the classics react differently, and the next thing we'd like to model.</li>
+            <li>The LA-2A's light cell, which changes its attack as well as its release, isn't modelled.</li>
+            <li>Colour is an approximation, not a match.</li>
+          </ul>
+        </div>
+      </div>
+      <p class="aside">Every setting, checked against its source: <a href="https://github.com/tomdmaguire/lucky-compressor/blob/main/docs/modes-and-classics.md">modes-and-classics.md</a>.</p>
     </div>
   </section>
 
@@ -266,7 +296,7 @@
           <li>
             <div>
               <h3>Pull the threshold down until you hear it</h3>
-              <p>Listen for the crack softening and the room coming up. Level Match keeps the volume steady, so that's all that changes.</p>
+              <p>Listen for the crack softening and the room coming up. Click Compare to hear it against your sound without compression, at the same loudness.</p>
             </div>
           </li>
           <li>
@@ -277,7 +307,7 @@
           </li>
         </ol>
         <figure class="shot">
-          <img src="assets/ask.png" width="1800" height="1200" loading="lazy" alt="Lucky Compressor asking 'Show the gain-reduction number?' in a panel attached to the GR button, recommending keeping it hidden, with Show GR and Keep it hidden buttons and a Don't ask again box.">
+          <img src="assets/ask.png" width="1800" height="564" loading="lazy" alt="Lucky Compressor asking 'Show the gain-reduction number?' in a panel attached to the GR button, recommending keeping it hidden, with Show GR and Keep it hidden buttons and a Don't ask again box.">
           <figcaption>The number is one click away, but Lucky Compressor asks first: try guessing by ear.</figcaption>
         </figure>
       </div>
@@ -352,8 +382,8 @@
           <p>VST3 and Audio Unit, built for Apple Silicon and Intel Macs running macOS 13 or newer. Mono or stereo.</p>
         </div>
         <div>
-          <h3>Keys</h3>
-          <p><kbd>C</kbd> compares with uncompressed, <kbd>S</kbd> plays the test snare. The space bar stays with your DAW.</p>
+          <h3>No shortcuts</h3>
+          <p>Every key stays with your DAW, so S still solos and the space bar still plays.</p>
         </div>
         <div>
           <h3>Open source</h3>

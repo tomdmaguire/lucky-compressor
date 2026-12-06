@@ -1,10 +1,10 @@
 # Lucky Compressor
 
-Compression, made clear. Lucky Compressor is a free compressor for macOS (VST®3 and AU) that sounds great in a real mix and teaches you how compression works, and how the classic compressors differ, while you use it: four modes in the style of the classics on one set of dials, level matching so you hear the compression rather than the loudness, and a Lab that shows what your settings do to a single snare hit.
+Compression, made clear. Lucky Compressor is a free compressor for macOS (VST®3 and AU) that teaches you how compression works, and how the classic compressors differ, while you use it (and that you can still leave on a mix): four modes with the classics' settings on one set of dials, a Compare that plays your sound at the compressed sound's loudness so you hear the compression rather than the loudness, and a Lab that shows what your settings do to your sound and to a single snare hit.
 
 **[Website and download](https://tomdmaguire.github.io/lucky-compressor/)** · a sibling of [Lucky Reverb](https://github.com/tomdmaguire/lucky-reverb) and [Lucky Reference](https://github.com/tomdmaguire/lucky-reference) · product spec in [`docs/spec.md`](docs/spec.md)
 
-![Lucky Compressor in FET mode on a drum loop: tips at the top, the live view with the gain-reduction line, the Lab with a test snare, and six knobs](docs/assets/fet.png)
+![Lucky Compressor in FET mode on a drum loop with the Lab open: the GR, THE LAB and Compare row, your sound with the gain-reduction line, a test snare with Colour steps, and six knobs](docs/assets/fet.png)
 
 ## Install
 
@@ -18,16 +18,17 @@ A zip for installing by hand is also on the [releases page](https://github.com/t
 
 ## Features
 
-- **Four modes on one set of dials**: Clean, plus FET, Opto and VCA in the style of the classics (think 1176, LA-2A and SSL bus compressor). Each follows its classic's published behaviour: attack and release ranges, ratios, how it lets go and the controls it gives you. Attack (10 µs to 100 ms), Release (5 ms to 5 s) and Ratio keep one scale in every mode, so you can see where each classic sits. Each mode remembers its own settings, Colour included; Mix and Blend are shared.
-- **Level match** (on by default): the compressed sound is turned to the input's loudness (K-weighted), predicted from the last 3 seconds of your audio, so a change is matched within a few tens of milliseconds and comparing with uncompressed is fair. Once set, it holds steady rather than riding your track's level. It never pushes a peak above −1 dBFS: if it can't match without doing so (hot drums, heavy settings), it turns the uncompressed side down instead, so the comparison stays fair and nothing clips. With Mix or Blend, the compressed side is matched on its own first, so the whole Mix knob is useful. The match is saved with your session.
-- **Gain reduction hidden by default**, so you listen to the result instead of chasing a number. The live view draws your audio before and after, the threshold, and the gain reduction as a line; click **GR** to see the number (it asks first, and you can turn the question off).
-- **Tips**: one short line under the modes says what each one is and what it's good for.
-- **The Lab**: a real snare (with a little room) run through your settings and drawn cycle by cycle. **S** plays it, compressed exactly as drawn, on its own path so it never touches your track.
-- **Colour**: FET, Opto and VCA add the tone of their classic, voiced from published measurements of real units and from our own hardware measurements (see [`docs/colour-sources.md`](docs/colour-sources.md)). The dial goes from Off straight to 1× ("Like the hardware") and on up to 20×, since below 1× it's too faint to hear; turning it shows the harmonics it adds in the Lab.
-- **Mix or Blend**: Mix crossfades from dry to compressed; Blend keeps the dry signal at 0 dB and adds the compressed one underneath (New York style).
-- **Compare with uncompressed** with **C** (or the hint by the tips, or the ••• menu): your sound without compression, at the same loudness. The whole interface turns grey so you can't mistake it.
-- **Window size** from 75% to 200%, and a menu to hide the mode info or the Lab.
-- **Light**: about 0.1 to 0.6% of one core per instance at 48 kHz on an Apple Silicon Mac, the slowest block under 13% of its deadline at a 32-sample buffer, and no latency.
+- **Four modes on one set of dials**: Clean, plus FET, Opto and VCA in the style of the classics (think 1176, LA-2A and SSL bus compressor). Each gives you its classic's controls: attack and release ranges, ratios and switch positions, checked against the manuals and, for the SSL, measured hardware. Underneath, all four share one engine, so they show how the classics are set up differently, not exactly how each sounds (see [`docs/modes-and-classics.md`](docs/modes-and-classics.md)). Attack (10 µs to 100 ms), Release (5 ms to 5 s) and Ratio keep one scale in every mode, so you can see where each classic sits. Each mode remembers its own settings, Colour included; Mix and Blend are shared.
+- **Compare with uncompressed**: plays your sound without compression at the compressed sound's loudness (K-weighted, predicted from the last 3 seconds of your audio), so switching back and forth only changes the compression. It never pushes a peak above −1 dBFS; if it can't match without doing so, it says so. The compressed sound only changes when you turn a knob: **Make-up** (per mode, before Mix or Blend) is yours to set.
+- **Gain reduction hidden by default**, so you listen to the result instead of chasing a number. Click **GR** to see it (it asks first, once per instance, and you can turn the question off). The Threshold dial glows softly while the compressor works.
+- **Threshold** works the same way in every mode, in dB; the Lab shows FET's Input and Opto's Peak Reduction underneath.
+- **Hover help**: hovering a mode shows what it is and what it's good for, and hovering any control explains it in an info bar along the bottom (hide it from the ••• menu).
+- **The Lab** (THE LAB, under the modes): opens a drawer with your sound drawn before and after, the threshold and the gain reduction as a line, and a real snare (with a little room) run through your settings and drawn cycle by cycle. **PLAY** plays it, compressed exactly as drawn, on its own path so it never touches your track. Close it to mix by ear.
+- **Colour**: FET, Opto and VCA add a taste of their classic's tone, an approximation built from published measurements of real units and from our own hardware measurements (see [`docs/colour-sources.md`](docs/colour-sources.md)). It always plays at 1× (about the hardware's level); in the Lab, steps of Off, 1×, 5× and 20× let you hear it exaggerated and show the harmonics it adds.
+- **Mix or Blend**, per mode: Mix crossfades from dry to compressed; Blend keeps the dry signal at 0 dB and adds the compressed one underneath (New York style).
+- **No keyboard shortcuts**: every key stays with your DAW.
+- **Window size** from 75% to 200%, from the ••• menu.
+- **Light**: about 0.1 to 0.6% of one core per instance at 48 kHz on an Apple Silicon Mac, the slowest block under 4% of its deadline at a 32-sample buffer, and no latency.
 
 Lucky Compressor never goes online.
 
@@ -46,8 +47,9 @@ JUCE is fetched automatically by CMake. The plug-ins are copied into `~/Library/
 ### Tools
 
 ```sh
-build/LuckyCompressorBench [seconds]          # CPU per instance, level-match prediction and Lab timings
+build/LuckyCompressorBench [seconds]          # CPU per instance, Compare's match prediction and Lab timings
 build/LuckyCompressorSnapshot <scene> out.png # renders the editor (clean, fet, opto, vca, ask, fet-colour, ...)
+tools/render-screenshots.sh                   # renders every docs image (and the Lucky Labs card)
 build/LuckyCompressorMeasure_artefacts/Release/LuckyCompressorMeasure ...  # measures Lucky Compressor, or hardware through an audio interface
 ```
 
