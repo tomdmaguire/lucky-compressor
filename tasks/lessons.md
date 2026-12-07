@@ -25,3 +25,7 @@ Lessons for every Lucky plugin live in `../lucky-labs/docs/lessons.md`; read the
 ## Check which unit a mode models before comparing it with hardware
 - **Mistake:** explaining detection, I described VCA mode as dbx 160 style (RMS, feed-forward), but it models the SSL G-series bus compressor; the dbx link is only the dbx 202 VCA chip inside the SSL.
 - **Rule:** before saying how a mode compares with its classic, read `Source/ui/Tips.cpp`, `docs/spec.md` and `docs/colour-sources.md` for which unit it follows, and say "I don't know" about that unit's design rather than borrowing facts from another one.
+
+## Search every session before saying a finding doesn't exist
+- **Mistake:** asked about a CLOSEST flaw, I found an older, fixed one and said there was no other; the real one was in this repo's 2026-12-05 audit (punch weighted like the whole tonal curve).
+- **Rule:** when asked "did you find X", search the assistant text of all recent transcripts across the sibling project folders (compressor, reference, reverb, labs) for the topic before answering, and quote what was said.
